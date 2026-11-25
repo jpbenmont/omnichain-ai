@@ -1,6 +1,29 @@
 # OmniChain AI — Probabilistic Demand Forecasting & Cold-Chain S&OP Platform
 
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-Quantile%20GBR-F7931E?style=flat-square&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
+[![Tests](https://img.shields.io/badge/Tests-10%2F10%20Passing-059669?style=flat-square)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0B1B3D?style=flat-square)](LICENSE)
+
 An enterprise-grade machine learning demand forecasting, anomaly detection, and Sales & Operations Planning (S&OP) web platform built with **Python, Scikit-Learn, FastAPI, SQLite, and Chart.js**. Designed for FMCG distributors and maritime cold-chain importers managing 30–45 day ocean transit corridors.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A["Public Rossmann CSV\n(1,017,209 Daily Rows)"] --> B["scripts/download_data.py\n& Live CSV Uploader"]
+    B --> C[("SQLite Warehouse\n5,652 Daily Series")]
+    C --> D["Feature Pipeline\n(Sin/Cos, Lags 1-30, Rolling)"]
+    D --> E["Quantile GBR\n(P05 / P50 / P95)"]
+    D --> F["Isolation Forest\nAnomaly Detector"]
+    E --> G["S&OP & CFO Budget\nCapital Optimizer"]
+    F --> G
+    G --> H["FastAPI REST + Agentic\nS&OP AI Copilot"]
+    H --> I["Multi-Page SaaS UI\n& SAP BAPI_PO_CREATE1"]
+```
 
 ---
 
