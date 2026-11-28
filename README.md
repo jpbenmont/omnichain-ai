@@ -1,10 +1,13 @@
 # OmniChain AI — Probabilistic Demand Forecasting & S&OP Control Tower
 
+[![Live Demo](https://img.shields.io/badge/Live%20App-omnichain--ai--ab8n.onrender.com-0F4C81?style=flat-square&logo=render&logoColor=white)](https://omnichain-ai-ab8n.onrender.com)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-Conformal%20GBR-0F4C81?style=flat-square&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
 [![Tests](https://img.shields.io/badge/Tests-12%2F12%20Passing-047857?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F172A?style=flat-square)](LICENSE)
+
+**Live Control Tower:** https://omnichain-ai-ab8n.onrender.com · **Swagger API Docs:** https://omnichain-ai-ab8n.onrender.com/docs
 
 An enterprise demand forecasting, anomaly detection, and Sales & Operations Planning (S&OP) control tower built with **Python, Scikit-Learn, FastAPI, SQLite, and Chart.js**. Designed for FMCG distributors and maritime cold-chain importers managing 30–45 day ocean transit corridors.
 
