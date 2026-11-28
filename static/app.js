@@ -1,4 +1,4 @@
-/* OmniChain AI — Clean Modular Client Controller */
+/* OmniChain AI v4.0 — Control Tower Client Controller */
 
 const state = {
   view: "overview",
@@ -6,16 +6,25 @@ const state = {
   skus: [],
   activeSku: "SKU-POULTRY-1200",
   scenario: { surge: 0, delay: 0, service_level: 0.95, budget_usd: 200000 },
+  outlookMetric: "units",
   alertFilter: "all",
   charts: {},
   lastSapPayload: null,
 };
 
+const escHtml = (s) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 const fmtNum = (n) => Number(n || 0).toLocaleString("en-US");
 const fmtUsd = (n) => {
   const v = Number(n || 0);
-  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
-  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
+  if (Math.abs(v) >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(v) >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
   return `$${v.toFixed(0)}`;
 };
 
@@ -27,47 +36,51 @@ function showToast(msg) {
   window._toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
 }
 
-const VIEW_TITLES = {
-  overview: "Overview · Real-Data Demand & Cold-Chain S&OP",
-  forecast: "Demand Forecasting · Chronological ML Evaluation & 90% CI",
-  inventory: "S&OP Planner · Dynamic Reorder Points & Scenario Stress-Testing",
-  data: "Data Warehouse · Rossmann Public Dataset & Custom CSV Ingestion",
-  sap: "SAP S/4HANA Export · BAPI_PO_CREATE1 Purchase Order Studio",
+const VIEW_META = {
+  overview: ["Overview", "Cold-Chain Demand & Working Capital Control Tower"],
+  forecast: ["Demand & ML Lab", "Conformal Quantile GBR, 3-Fold CV & Isolation Forest Anomalies"],
+  inventory: ["S&OP & Budget", "Dynamic ROP Stress-Test, Live Stock Control & Exact DP Knapsack"],
+  data: ["Data Warehouse", "SQLite Rossmann Time-Series & Custom CSV Model Training"],
+  sap: ["SAP S/4HANA PO", "Synchronized BAPI_PO_CREATE1 Purchase Order Export"],
 };
 
 function switchView(viewName) {
   state.view = viewName;
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   document.getElementById(`view-${viewName}`).classList.add("active");
-  document.querySelectorAll(".nav-btn[data-view]").forEach((b) => {
+  document.querySelectorAll(".nav-item[data-view]").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === viewName);
   });
-  document.getElementById("topbarSubtitle").textContent = VIEW_TITLES[viewName] || "";
+  const [title, sub] = VIEW_META[viewName] || ["OmniChain", ""];
+  document.getElementById("topbarTitle").textContent = title;
+  document.getElementById("topbarSubtitle").textContent = sub;
 
+  if (viewName === "overview") loadOverview();
   if (viewName === "forecast") loadForecastView();
   if (viewName === "inventory") loadInventoryView();
   if (viewName === "data") loadDatasetView();
   if (viewName === "sap") loadSapView();
 }
 
-function buildMiniSparkline(values, color, type = "line") {
+function buildSparkline(values, color, type = "line") {
   if (!values || !values.length) return "";
-  const w = 220, h = 36, pad = 3;
+  const w = 220, h = 28, pad = 2;
   const min = Math.min(...values), max = Math.max(...values);
   const range = max - min || 1;
 
   if (type === "bar") {
-    const bw = (w - pad * 2) / values.length - 3;
+    const gap = 3;
+    const bw = Math.max(4, (w - pad * 2) / values.length - gap);
     const bars = values
       .map((v, i) => {
-        const bh = Math.max(4, ((v - min) / range) * (h - 8) + 6);
-        const x = pad + i * (bw + 3);
+        const bh = Math.max(4, ((v - min) / range) * (h - 6) + 5);
+        const x = pad + i * (bw + gap);
         const y = h - bh;
-        const opacity = i === values.length - 1 ? 1 : 0.32;
-        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}" fill-opacity="${opacity}"/>`;
+        const opacity = i === values.length - 1 ? 0.95 : 0.35;
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color}" fill-opacity="${opacity}"/>`;
       })
       .join("");
-    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="36" preserveAspectRatio="none">${bars}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="28" preserveAspectRatio="none">${bars}</svg>`;
   }
 
   const pts = values
@@ -77,31 +90,10 @@ function buildMiniSparkline(values, color, type = "line") {
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
-  const area = `${pad},${h} ${pts} ${w - pad},${h}`;
-  return `
-    <svg viewBox="0 0 ${w} ${h}" width="100%" height="36" preserveAspectRatio="none">
-      <polygon points="${area}" fill="${color}" fill-opacity="0.10"/>
-      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="28" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
-function buildRingSvg(pct, label, color, displayText) {
-  const r = 26, c = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(100, pct));
-  const offset = c - (clamped / 100) * c;
-  return `
-    <div class="ring-item">
-      <svg class="ring-svg" viewBox="0 0 66 66">
-        <circle cx="33" cy="33" r="${r}" fill="none" stroke="#e9eef5" stroke-width="5.5"/>
-        <circle cx="33" cy="33" r="${r}" fill="none" stroke="${color}" stroke-width="5.5"
-          stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
-          stroke-linecap="round" transform="rotate(-90 33 33)"/>
-        <text x="33" y="37" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">${displayText}</text>
-      </svg>
-      <div class="ring-label">${label}</div>
-    </div>`;
-}
-
+/* ==================== VIEW 1: OVERVIEW ==================== */
 async function loadOverview() {
   const res = await fetch("/api/overview");
   const data = await res.json();
@@ -111,78 +103,70 @@ async function loadOverview() {
   const s = data.summary;
   const m = data.metadata || {};
 
-  // Populate SKU selectors across views
+  // Populate SKU selectors
   const fcSel = document.getElementById("fcSkuSelect");
   const dataSel = document.getElementById("dataSkuFilter");
+  const prevDataFilter = dataSel.value;
+  if (!data.skus.some((k) => k.sku === state.activeSku) && data.skus.length) {
+    state.activeSku = data.skus[0].sku;
+  }
   fcSel.innerHTML = data.skus
-    .map((k) => `<option value="${k.sku}" ${k.sku === state.activeSku ? "selected" : ""}>${k.sku} — ${k.category}</option>`)
+    .map((k) => `<option value="${escHtml(k.sku)}" ${k.sku === state.activeSku ? "selected" : ""}>${escHtml(k.sku)} — ${escHtml(k.category)}</option>`)
     .join("");
-  dataSel.innerHTML = `<option value="">All SKUs (${data.skus.length})</option>` + data.skus
-    .map((k) => `<option value="${k.sku}">${k.sku} — ${k.category}</option>`)
-    .join("");
+  dataSel.innerHTML =
+    `<option value="">All SKUs (${data.skus.length})</option>` +
+    data.skus.map((k) => `<option value="${escHtml(k.sku)}">${escHtml(k.sku)} — ${escHtml(k.category)}</option>`).join("");
+  dataSel.value = prevDataFilter;
 
-  // Topbar & Nav badge
+  // Sidebar metadata & alerts
+  document.getElementById("sideRows").textContent = fmtNum(m.warehouse_rows || 0);
+  document.getElementById("sideModels").textContent = `${s.total_skus} GBR`;
+  document.getElementById("metaDateSpan").textContent = `${m.date_min || ""} → ${m.date_max || ""}`;
+
   const badge = document.getElementById("criticalNavBadge");
+  const topChip = document.getElementById("topbarAlertChip");
   if (s.critical_skus > 0) {
     badge.textContent = s.critical_skus;
     badge.classList.add("visible");
-    document.getElementById("topbarAlertChip").textContent = `${s.critical_skus} Critical SKU${s.critical_skus > 1 ? "s" : ""} · Reorder Needed`;
+    topChip.textContent = `${s.critical_skus} Critical SKU${s.critical_skus > 1 ? "s" : ""} · Action Needed`;
+    topChip.className = "status-pill";
   } else {
     badge.classList.remove("visible");
-    document.getElementById("topbarAlertChip").textContent = `All ${s.total_skus} SKUs Covered · 95% SLA`;
+    topChip.textContent = `All ${s.total_skus} SKUs Covered`;
+    topChip.className = "status-pill ok";
   }
-
-  // Hero & Provenance
-  document.getElementById("heroAccuracy").textContent = `${s.avg_forecast_accuracy_pct}%`;
-  document.getElementById("heroRisk").textContent = fmtUsd(s.total_sales_at_risk_usd);
-  document.getElementById("metaRawRows").textContent = fmtNum(m.raw_total_rows || 0);
-  document.getElementById("metaWarehouseRows").textContent = fmtNum(m.warehouse_rows || 0);
-  document.getElementById("metaDateSpan").textContent = `${m.date_min || ""} → ${m.date_max || ""}`;
 
   // 4 KPI Cards
   document.getElementById("kpiDemand30d").textContent = fmtNum(s.next_30d_units_needed);
-  document.getElementById("kpiAccFooter").textContent = `${s.avg_forecast_accuracy_pct}%`;
-  document.getElementById("kpiSkuCount").textContent = s.total_skus;
+  document.getElementById("kpiRev30d").textContent = `Est. ${fmtUsd(s.next_30d_revenue_usd)} rev`;
+  document.getElementById("kpiAccFooter").textContent = `${s.avg_forecast_accuracy_pct}% acc.`;
 
   document.getElementById("kpiContainers").textContent = fmtNum(s.total_containers_to_order);
-  document.getElementById("kpiOrderVal").textContent = fmtUsd(s.total_order_value_usd);
-  document.getElementById("kpiCritical").textContent = s.critical_skus;
+  document.getElementById("kpiOrderVal").textContent = `${fmtUsd(s.total_order_value_usd)} PO`;
+  document.getElementById("kpiCritTag").textContent = `${s.critical_skus} Critical`;
 
+  document.getElementById("kpiRiskVal").textContent = fmtUsd(s.total_sales_at_risk_usd);
   document.getElementById("kpiCapital").textContent = fmtUsd(s.total_working_capital_usd);
-  document.getElementById("kpiRiskFooter").textContent = fmtUsd(s.total_sales_at_risk_usd);
-  document.getElementById("kpiWatch").textContent = s.watch_skus;
+  document.getElementById("kpiWatchTag").textContent = `${s.watch_skus} Watch`;
 
   document.getElementById("kpiInStock").textContent = `${s.in_stock_rate_pct}%`;
-  document.getElementById("kpiHealthy").textContent = `${s.healthy_skus}/${s.total_skus}`;
+  document.getElementById("kpiHealthy").textContent = `${s.healthy_skus}/${s.total_skus} SKUs`;
 
-  const sp1 = data.skus[0]?.sparkline_14d || [10, 12, 11, 14];
-  const sp2 = data.skus.map((k) => Math.max(1, k.recommended_containers || 1));
-  const sp3 = data.skus[1]?.sparkline_14d || sp1;
-  const sp4 = data.skus.map((k) => k.model_accuracy_pct);
-
-  document.getElementById("spark1").innerHTML = buildMiniSparkline(sp1, "#0284c7", "line");
-  document.getElementById("spark2").innerHTML = buildMiniSparkline(sp2, "#6366f1", "bar");
-  document.getElementById("spark3").innerHTML = buildMiniSparkline(sp3, "#f06449", "line");
-  document.getElementById("spark4").innerHTML = buildMiniSparkline(sp4, "#10b981", "bar");
-
-  // Planning Health Rings
-  const healthyPct = Math.round((s.healthy_skus / Math.max(1, s.total_skus)) * 100);
-  document.getElementById("planningHealthRings").innerHTML =
-    buildRingSvg(s.avg_forecast_accuracy_pct, "Accuracy", "#0284c7", `${Math.round(s.avg_forecast_accuracy_pct)}%`) +
-    buildRingSvg(s.in_stock_rate_pct, "In-stock", "#f06449", `${Math.round(s.in_stock_rate_pct)}%`) +
-    buildRingSvg(healthyPct, "Healthy", "#10b981", `${s.healthy_skus}/${s.total_skus}`) +
-    buildRingSvg(100, "Data Feeds", "#6366f1", "100%");
-
-  document.getElementById("healthHealthyPill").textContent = `${s.healthy_skus} / ${s.total_skus}`;
-  document.getElementById("healthModelsPill").textContent = `${s.total_skus} Active`;
+  document.getElementById("spark1").innerHTML = buildSparkline(data.skus[0]?.sparkline_14d || [], "#0f4c81", "line");
+  document.getElementById("spark2").innerHTML = buildSparkline(data.skus.map((k) => Math.max(0.5, k.recommended_containers)), "#334155", "bar");
+  document.getElementById("spark3").innerHTML = buildSparkline(data.skus.map((k) => k.sales_at_risk_usd || 1), "#b91c1c", "bar");
+  document.getElementById("spark4").innerHTML = buildSparkline(data.skus.map((k) => k.model_accuracy_pct), "#047857", "bar");
 
   renderOverviewOutlookChart(data.demand_outlook);
+  renderAbcMatrix(data.skus);
   renderAlerts();
 }
 
 function renderOverviewOutlookChart(series) {
   const ctx = document.getElementById("overviewOutlookChart");
   if (state.charts.outlook) state.charts.outlook.destroy();
+  const isRev = state.outlookMetric === "revenue";
+  const vals = series.map((d) => (isRev ? d.total_revenue_usd : d.total_units));
 
   state.charts.outlook = new Chart(ctx, {
     type: "bar",
@@ -190,11 +174,11 @@ function renderOverviewOutlookChart(series) {
       labels: series.map((d) => d.ym),
       datasets: [
         {
-          label: "Monthly Units",
-          data: series.map((d) => d.total_units),
-          backgroundColor: series.map((d) => (d.is_forecast ? "#0ea5e9" : "#1e2d4d")),
-          borderRadius: 8,
-          maxBarThickness: 34,
+          label: isRev ? "Monthly Revenue ($)" : "Monthly Units",
+          data: vals,
+          backgroundColor: series.map((d) => (d.is_forecast ? "#0f4c81" : "#94a3b8")),
+          borderRadius: 4,
+          maxBarThickness: 32,
         },
       ],
     },
@@ -204,36 +188,65 @@ function renderOverviewOutlookChart(series) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#ffffff",
-          titleColor: "#0f172a",
-          bodyColor: "#475569",
-          borderColor: "#e5ebf3",
-          borderWidth: 1,
+          backgroundColor: "#0f172a",
           padding: 10,
           callbacks: {
-            label: (ctx) => `${series[ctx.dataIndex].is_forecast ? "Forecast" : "Sold"}: ${fmtNum(ctx.parsed.y)} units`,
+            label: (c) => {
+              const prefix = series[c.dataIndex].is_forecast ? "ML Forecast" : "Historical";
+              return `${prefix}: ${isRev ? fmtUsd(c.parsed.y) : `${fmtNum(c.parsed.y)} units`}`;
+            },
           },
         },
       },
       scales: {
-        x: { grid: { display: false }, ticks: { color: "#7c8ba1", font: { size: 11 } } },
+        x: { grid: { display: false }, ticks: { color: "#64748b", font: { size: 11, family: "JetBrains Mono" } } },
         y: {
-          grid: { color: "#eef2f7" },
+          grid: { color: "#f1f5f9" },
           border: { display: false },
-          ticks: { color: "#7c8ba1", font: { size: 11 }, callback: (v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v) },
+          ticks: {
+            color: "#64748b",
+            font: { size: 11, family: "JetBrains Mono" },
+            callback: (v) => (isRev ? fmtUsd(v) : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v),
+          },
         },
       },
     },
   });
 }
 
+function renderAbcMatrix(skus) {
+  const el = document.getElementById("abcMatrixList");
+  el.innerHTML = skus
+    .map((s) => {
+      const ratio = Math.min(100, Math.round((s.days_of_supply / Math.max(1, s.effective_lead_time_days * 1.3)) * 100));
+      const barColor = s.status === "Critical" ? "#b91c1c" : s.status === "Watch" ? "#b45309" : "#047857";
+      const cls = s.status === "Critical" ? "badge-critical" : s.status === "Watch" ? "badge-watch" : "badge-healthy";
+      return `
+        <div class="matrix-row" onclick="openSkuForecast('${escHtml(s.sku)}')">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="matrix-sku">${escHtml(s.sku)}</span>
+              <span class="badge badge-neutral">${escHtml(s.abc_xyz)}</span>
+            </div>
+            <div class="matrix-cat">${escHtml(s.category)} · ${s.days_of_supply}d / ${s.effective_lead_time_days}d lead</div>
+            <div class="dos-bar-bg"><div class="dos-bar-fill" style="width:${ratio}%;background:${barColor}"></div></div>
+          </div>
+          <div style="text-align:right;">
+            <span class="badge ${cls}">${escHtml(s.status)}</span>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${s.model_accuracy_pct}% acc</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
 function renderAlerts() {
   const list = document.getElementById("overviewAlertsList");
   const all = state.overview?.alerts || [];
-  const filtered = state.alertFilter === "urgent" ? all.filter((a) => a.severity === "urgent") : all;
+  const filtered = state.alertFilter === "all" ? all : all.filter((a) => a.severity === state.alertFilter);
 
   if (!filtered.length) {
-    list.innerHTML = `<div style="padding:18px 0;color:var(--text-muted);font-size:13px;">No urgent alerts for this filter.</div>`;
+    list.innerHTML = `<div style="padding:14px 0;color:var(--text-muted);font-size:12.5px;">No exceptions for this filter.</div>`;
     return;
   }
 
@@ -242,13 +255,16 @@ function renderAlerts() {
       (a) => `
       <div class="alert-row">
         <div class="alert-left">
-          <div class="alert-icon ${a.severity}">${a.severity === "urgent" ? "!" : a.severity === "warning" ? "•" : "✓"}</div>
+          <span class="alert-dot ${escHtml(a.severity)}"></span>
           <div>
-            <div class="alert-title">${a.title}</div>
-            <div class="alert-sub">${a.subtitle}</div>
+            <div class="alert-title">${escHtml(a.title)}</div>
+            <div class="alert-sub">${escHtml(a.subtitle)}</div>
           </div>
         </div>
-        <button class="btn btn-navy btn-sm" onclick="openSkuForecast('${a.sku}')">Inspect</button>
+        <div class="alert-actions">
+          <button class="btn btn-outline btn-sm" onclick="openStockModal('${escHtml(a.sku)}')">Adjust Stock</button>
+          <button class="btn btn-dark btn-sm" onclick="openSkuForecast('${escHtml(a.sku)}')">Inspect ML</button>
+        </div>
       </div>`
     )
     .join("");
@@ -262,7 +278,7 @@ function openSkuForecast(sku) {
   switchView("forecast");
 }
 
-/* ==================== VIEW 2: FORECASTING ==================== */
+/* ==================== VIEW 2: FORECASTING & ML LAB ==================== */
 async function loadForecastView() {
   const sku = document.getElementById("fcSkuSelect").value || state.activeSku;
   state.activeSku = sku;
@@ -274,19 +290,21 @@ async function loadForecastView() {
   const m = data.metrics;
 
   document.getElementById("fcAcc").textContent = `${m.accuracy_pct}%`;
-  document.getElementById("fcMape").textContent = `MAPE: ${m.mape}% · MAE: ${m.mae}`;
+  document.getElementById("fcMape").textContent = `MAPE ${m.mape}% · MAE ${m.mae}`;
+  document.getElementById("fcCvAcc").textContent = m.cv_accuracy_pct ? `${m.cv_accuracy_pct}%` : "N/A";
+  document.getElementById("fcCvMape").textContent = m.cv_folds ? `${m.cv_folds}-fold expanding CV · MAPE ${m.cv_mape}%` : "Short series (<120d)";
   document.getElementById("fcSkill").textContent = `${m.skill_vs_baseline_pct >= 0 ? "+" : ""}${m.skill_vs_baseline_pct}%`;
-  document.getElementById("fcTotalUnits").textContent = fmtNum(data.total_predicted_units);
-  document.getElementById("fcAvgDaily").textContent = `Avg ${data.avg_daily_demand} units / day`;
-  document.getElementById("fcRmse").textContent = `${m.rmse}`;
-  document.getElementById("fcTestWindow").textContent = `Holdout: ${m.test_samples} days (${m.test_period})`;
-  document.getElementById("fcChartTitle").textContent = `${data.sku_info?.sku_name || sku} — ${horizon}-Day Forecast`;
+  document.getElementById("fcCoverage").textContent = `${m.quantile_coverage_pct}%`;
+  document.getElementById("fcTotalUnits").textContent = `Projected: ${fmtNum(data.total_predicted_units)} units`;
+  document.getElementById("fcAvgDaily").textContent = `Avg ${data.avg_daily_demand} / day`;
+  document.getElementById("fcRmse").textContent = `RMSE ${m.rmse} · ${m.test_samples}d holdout`;
+  document.getElementById("fcChartTitle").textContent = `${data.sku_info?.sku_name || sku} — ${horizon}-Day Conformal Forecast`;
 
-  // Forward Forecast Chart
   const hist = data.historical_recent;
   const fc = data.forecast;
   const labels = [...hist.map((d) => d.date), ...fc.map((d) => d.date)];
   const histLine = [...hist.map((d) => d.demand), ...fc.map(() => null)];
+  const anomalyPins = [...hist.map((d) => (d.is_anomaly ? d.demand : null)), ...fc.map(() => null)];
   const predLine = [...hist.map((_, i) => (i === hist.length - 1 ? hist[i].demand : null)), ...fc.map((d) => d.predicted_demand)];
   const upperLine = [...hist.map(() => null), ...fc.map((d) => d.upper_bound)];
   const lowerLine = [...hist.map(() => null), ...fc.map((d) => d.lower_bound)];
@@ -297,10 +315,11 @@ async function loadForecastView() {
     data: {
       labels,
       datasets: [
-        { label: "Actual (Last 30d)", data: histLine, borderColor: "#1e2d4d", borderWidth: 2.3, pointRadius: 0, tension: 0.25 },
-        { label: "90% Upper Bound", data: upperLine, borderColor: "transparent", backgroundColor: "rgba(14,165,233,0.14)", fill: "+1", pointRadius: 0, tension: 0.25 },
-        { label: "90% Lower Bound", data: lowerLine, borderColor: "transparent", fill: false, pointRadius: 0, tension: 0.25 },
-        { label: "Gradient Boosting Forecast", data: predLine, borderColor: "#0ea5e9", borderWidth: 2.5, pointRadius: 0, tension: 0.25 },
+        { label: "Actual (Last 35d)", data: histLine, borderColor: "#0f172a", borderWidth: 2, pointRadius: 0, tension: 0.2 },
+        { label: "Isolation Forest Anomaly", data: anomalyPins, borderColor: "#b91c1c", backgroundColor: "#b91c1c", pointRadius: 5, pointStyle: "rectRot", showLine: false },
+        { label: "P95 Upper Bound", data: upperLine, borderColor: "transparent", backgroundColor: "rgba(15, 76, 129, 0.12)", fill: "+1", pointRadius: 0, tension: 0.2 },
+        { label: "P05 Lower Bound", data: lowerLine, borderColor: "transparent", fill: false, pointRadius: 0, tension: 0.2 },
+        { label: "Quantile GBR Forecast", data: predLine, borderColor: "#0f4c81", borderWidth: 2.2, pointRadius: 0, tension: 0.2 },
       ],
     },
     options: {
@@ -309,87 +328,87 @@ async function loadForecastView() {
       interaction: { mode: "index", intersect: false },
       plugins: { legend: { position: "top", labels: { boxWidth: 10, font: { size: 11.5 } } } },
       scales: {
-        x: { grid: { display: false }, ticks: { maxTicksLimit: 10, color: "#7c8ba1", font: { size: 11 } } },
-        y: { grid: { color: "#eef2f7" }, border: { display: false }, ticks: { color: "#7c8ba1", font: { size: 11 } } },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: 10, color: "#64748b", font: { size: 11, family: "JetBrains Mono" } } },
+        y: { grid: { color: "#f1f5f9" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 11, family: "JetBrains Mono" } } },
       },
     },
   });
 
-  // Backtest Chart
   if (state.charts.backtest) state.charts.backtest.destroy();
   state.charts.backtest = new Chart(document.getElementById("backtestChart"), {
     type: "line",
     data: {
       labels: data.backtest.map((d) => d.date),
       datasets: [
-        { label: "Actual Holdout", data: data.backtest.map((d) => d.actual), borderColor: "#1e2d4d", borderWidth: 2, pointRadius: 1.5, tension: 0.2 },
-        { label: "Predicted Holdout", data: data.backtest.map((d) => d.predicted), borderColor: "#f06449", borderDash: [5, 3], borderWidth: 2, pointRadius: 0, tension: 0.2 },
+        { label: "P95 Band", data: data.backtest.map((d) => d.p95), borderColor: "transparent", backgroundColor: "rgba(148, 163, 184, 0.18)", fill: "+1", pointRadius: 0, tension: 0.2 },
+        { label: "P05 Band", data: data.backtest.map((d) => d.p05), borderColor: "transparent", fill: false, pointRadius: 0, tension: 0.2 },
+        { label: "Actual Holdout", data: data.backtest.map((d) => d.actual), borderColor: "#0f172a", borderWidth: 1.8, pointRadius: 1.5, tension: 0.2 },
+        { label: "GBR Predicted", data: data.backtest.map((d) => d.predicted), borderColor: "#0f4c81", borderDash: [4, 3], borderWidth: 2, pointRadius: 0, tension: 0.2 },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { position: "top", labels: { boxWidth: 10, font: { size: 11.5 } } } },
+      plugins: { legend: { position: "top", labels: { boxWidth: 10, font: { size: 11 } } } },
       scales: {
-        x: { grid: { display: false }, ticks: { maxTicksLimit: 7, color: "#7c8ba1", font: { size: 11 } } },
-        y: { grid: { color: "#eef2f7" }, border: { display: false }, ticks: { color: "#7c8ba1", font: { size: 11 } } },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: 7, color: "#64748b", font: { size: 10.5, family: "JetBrains Mono" } } },
+        y: { grid: { color: "#f1f5f9" }, border: { display: false }, ticks: { color: "#64748b", font: { size: 10.5, family: "JetBrains Mono" } } },
       },
     },
   });
 
-  // Benchmarks Table
   document.getElementById("benchmarkTableBody").innerHTML = data.benchmarks
     .map(
       (b) => `
-      <tr style="${b.is_primary ? "background:#f0f9ff;font-weight:600;" : ""}">
-        <td>${b.model}</td>
-        <td class="tabular">${b.accuracy_pct}%</td>
-        <td class="tabular">${b.mape}%</td>
-        <td class="tabular">${b.rmse}</td>
-        <td class="tabular">${b.r2}</td>
+      <tr style="${b.is_primary ? "background:#eff6ff;font-weight:600;" : ""}">
+        <td>${escHtml(b.model)}</td>
+        <td class="num mono">${b.accuracy_pct}%</td>
+        <td class="num mono">${b.mape}%</td>
+        <td class="num mono">${b.rmse}</td>
+        <td class="num mono">${b.r2}</td>
       </tr>`
     )
     .join("");
 
-  // Feature Importance Bars
   const entries = Object.entries(data.feature_importance).slice(0, 6);
   const maxImp = Math.max(...entries.map(([, v]) => v), 0.01);
   document.getElementById("featureImpList").innerHTML = entries
     .map(
       ([col, val]) => `
       <div class="feat-row">
-        <span style="font-weight:600;color:var(--text-secondary)">${col}</span>
+        <span class="mono" style="font-size:11.5px;color:var(--text-secondary)">${escHtml(col)}</span>
         <div class="feat-bar-bg"><div class="feat-bar-fill" style="width:${(val / maxImp) * 100}%"></div></div>
-        <span class="tabular" style="text-align:right;color:var(--text-muted)">${(val * 100).toFixed(1)}%</span>
+        <span class="mono num" style="font-size:11.5px;color:var(--text-muted)">${(val * 100).toFixed(1)}%</span>
       </div>`
     )
     .join("");
 
-  // Empirical P05-P95 coverage & Isolation Forest Anomaly Log
-  document.getElementById("fcCoverageBadge").textContent =
-    `Empirical P05–P95 Coverage: ${m.quantile_coverage_pct || 89}%`;
   const anomalies = data.anomalies || [];
-  document.getElementById("anomaliesTableBody").innerHTML = anomalies.slice(0, 10)
-    .map(
-      (a) => `
+  document.getElementById("fcAnomalyCount").textContent = `${anomalies.length} Flagged`;
+  document.getElementById("anomaliesTableBody").innerHTML =
+    anomalies
+      .slice(0, 12)
+      .map(
+        (a) => `
       <tr>
-        <td class="tabular" style="font-weight:600">${a.date}</td>
-        <td class="tabular" style="font-weight:700">${a.actual_demand}</td>
-        <td class="tabular">${a.expected_baseline}</td>
-        <td class="tabular" style="font-weight:700;color:${a.deviation_pct >= 0 ? "var(--sky-600)" : "var(--coral-600)"}">${a.deviation_pct >= 0 ? "+" : ""}${a.deviation_pct}%</td>
-        <td>${a.direction}</td>
-        <td>${a.driver}</td>
-        <td><span class="badge ${a.severity === "High" ? "badge-critical" : "badge-watch"}">${a.severity}</span></td>
+        <td class="mono" style="font-weight:600">${escHtml(a.date)}</td>
+        <td class="num mono" style="font-weight:600">${a.actual_demand}</td>
+        <td class="num mono">${a.expected_baseline}</td>
+        <td class="num mono" style="font-weight:600;color:${a.deviation_pct >= 0 ? "var(--accent)" : "var(--danger)"}">${a.deviation_pct >= 0 ? "+" : ""}${a.deviation_pct}%</td>
+        <td>${escHtml(a.direction)}</td>
+        <td>${escHtml(a.driver)}</td>
+        <td><span class="badge ${a.severity === "High" ? "badge-critical" : "badge-watch"}">${escHtml(a.severity)}</span></td>
       </tr>`
-    )
-    .join("") || `<tr><td colspan="7" style="color:var(--text-muted);text-align:center;">No anomalies detected.</td></tr>`;
+      )
+      .join("") || `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">No anomalies detected.</td></tr>`;
 }
 
-/* ==================== VIEW 3: S&OP PLANNER ==================== */
+/* ==================== VIEW 3: S&OP & CFO BUDGET PLANNER ==================== */
 async function loadInventoryView() {
   const { surge, delay, service_level } = state.scenario;
   const res = await fetch(`/api/inventory?surge=${surge}&delay=${delay}&service_level=${service_level}`);
   const data = await res.json();
+  state.skus = data.skus;
 
   document.getElementById("invScenarioBadge").textContent =
     `Surge ${surge >= 0 ? "+" : ""}${surge}% · Delay +${delay}d · SLA ${Math.round(service_level * 100)}%`;
@@ -398,20 +417,22 @@ async function loadInventoryView() {
     .map((s) => {
       const cls = s.status === "Critical" ? "badge-critical" : s.status === "Watch" ? "badge-watch" : "badge-healthy";
       return `
-        <tr style="cursor:pointer" onclick="openSkuForecast('${s.sku}')">
-          <td>
-            <div style="font-weight:700">${s.sku}</div>
-            <div style="font-size:11.5px;color:var(--text-muted)">${s.category} · ${s.origin_port}</div>
+        <tr>
+          <td style="cursor:pointer" onclick="openSkuForecast('${escHtml(s.sku)}')">
+            <div class="mono" style="font-weight:600;color:var(--accent)">${escHtml(s.sku)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted)">${escHtml(s.category)} · ${escHtml(s.origin_port)}</div>
           </td>
-          <td class="tabular">${fmtNum(s.on_hand_units)}</td>
-          <td class="tabular">${s.avg_daily_demand}/d</td>
-          <td class="tabular">${s.effective_lead_time_days}d</td>
-          <td class="tabular">${fmtNum(s.safety_stock)}</td>
-          <td class="tabular" style="font-weight:700">${fmtNum(s.reorder_point)}</td>
-          <td class="tabular" style="font-weight:700;color:${s.status === "Critical" ? "var(--coral-600)" : "inherit"}">${s.days_of_supply}d</td>
-          <td class="tabular">${s.recommended_containers > 0 ? `${s.recommended_containers} box (${fmtNum(s.recommended_order_units)})` : "—"}</td>
-          <td class="tabular">${s.order_value_usd > 0 ? fmtUsd(s.order_value_usd) : "$0"}</td>
-          <td><span class="badge ${cls}">${s.status}</span></td>
+          <td><span class="badge badge-neutral">${escHtml(s.abc_xyz)}</span></td>
+          <td class="num mono">${fmtNum(s.on_hand_units)}</td>
+          <td class="num mono">${s.avg_daily_demand}/d</td>
+          <td class="num mono">${s.effective_lead_time_days}d</td>
+          <td class="num mono">${fmtNum(s.safety_stock)}</td>
+          <td class="num mono" style="font-weight:600">${fmtNum(s.reorder_point)}</td>
+          <td class="num mono" style="font-weight:600;color:${s.status === "Critical" ? "var(--danger)" : "inherit"}">${s.days_of_supply}d</td>
+          <td class="num mono">${s.recommended_containers > 0 ? `${s.recommended_containers} box (${fmtNum(s.recommended_order_units)})` : "—"}</td>
+          <td class="num mono">${s.order_value_usd > 0 ? fmtUsd(s.order_value_usd) : "$0"}</td>
+          <td><span class="badge ${cls}">${escHtml(s.status)}</span></td>
+          <td><button class="btn btn-outline btn-sm" onclick="openStockModal('${escHtml(s.sku)}')">Adjust</button></td>
         </tr>`;
     })
     .join("");
@@ -429,16 +450,16 @@ async function loadBudgetOptimization() {
 
   document.getElementById("budgetSummaryCards").innerHTML = [
     ["Budget Deployed", fmtUsd(s.budget_spent_usd), `${s.budget_utilization_pct}% of ${fmtUsd(s.budget_usd)}`],
-    ["Containers Funded", `${s.containers_funded} / ${s.containers_needed}`, `${s.coverage_pct}% order coverage`],
+    ["Containers Funded", `${s.containers_funded} / ${s.containers_needed}`, `${s.coverage_pct}% demand coverage`],
     ["Revenue Protected", fmtUsd(s.revenue_protected_usd), "at-risk sales safeguarded"],
-    ["Capital ROI", `${s.capital_roi_x}x`, "revenue protected per $1 spent"],
+    ["Capital ROI", `${s.capital_roi_x}x`, "revenue protected per $1"],
   ]
     .map(
       ([lbl, val, sub]) => `
-      <div class="health-pill">
-        <span>${lbl}</span>
-        <strong class="tabular" style="font-size:18px;display:block;margin:2px 0;">${val}</strong>
-        <span style="font-size:11px;">${sub}</span>
+      <div class="kpi-card compact">
+        <div class="kpi-label">${lbl}</div>
+        <div class="kpi-value mono">${val}</div>
+        <div class="kpi-sub">${sub}</div>
       </div>`
     )
     .join("");
@@ -447,19 +468,58 @@ async function loadBudgetOptimization() {
     .map(
       (a) => `
       <tr>
-        <td style="font-weight:700">${a.sku}</td>
-        <td><span class="badge ${a.status === "Critical" ? "badge-critical" : a.status === "Watch" ? "badge-watch" : "badge-healthy"}">${a.status}</span></td>
-        <td class="tabular">${a.containers_needed}</td>
-        <td class="tabular" style="font-weight:700;color:var(--emerald-600)">${a.containers_funded}</td>
-        <td class="tabular" style="color:${a.unfunded_containers > 0 ? "var(--coral-600)" : "var(--text-muted)"}">${a.unfunded_containers}</td>
-        <td class="tabular">${fmtUsd(a.allocated_usd)}</td>
-        <td class="tabular" style="font-weight:700">${fmtUsd(a.revenue_protected_usd)}</td>
+        <td class="mono" style="font-weight:600">${escHtml(a.sku)}</td>
+        <td><span class="badge badge-neutral">${escHtml(a.abc_xyz)}</span></td>
+        <td><span class="badge ${a.status === "Critical" ? "badge-critical" : a.status === "Watch" ? "badge-watch" : "badge-healthy"}">${escHtml(a.status)}</span></td>
+        <td class="num mono">${a.containers_needed}</td>
+        <td class="num mono text-ok" style="font-weight:600">${a.containers_funded}</td>
+        <td class="num mono" style="color:${a.unfunded_containers > 0 ? "var(--danger)" : "var(--text-muted)"}">${a.unfunded_containers}</td>
+        <td class="num mono">${fmtUsd(a.allocated_usd)}</td>
+        <td class="num mono" style="font-weight:600">${fmtUsd(a.revenue_protected_usd)}</td>
       </tr>`
     )
     .join("");
 }
 
-/* ==================== VIEW 4: DATA EXPLORER ==================== */
+/* ==================== LIVE STOCK MODAL ==================== */
+function openStockModal(sku) {
+  const item = state.skus.find((s) => s.sku === sku);
+  if (!item) return;
+  document.getElementById("editSkuCode").value = item.sku;
+  document.getElementById("stockModalTitle").textContent = `Adjust ${item.sku}`;
+  document.getElementById("stockModalSub").textContent = `${item.sku_name} · ${item.origin_port}`;
+  document.getElementById("editOnHand").value = item.on_hand_units;
+  document.getElementById("editLeadTime").value = item.base_lead_time_days;
+  document.getElementById("stockModalBackdrop").classList.add("open");
+}
+
+function closeStockModal() {
+  document.getElementById("stockModalBackdrop").classList.remove("open");
+}
+
+document.getElementById("stockEditForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const sku = document.getElementById("editSkuCode").value;
+  const on_hand_units = Number(document.getElementById("editOnHand").value);
+  const lead_time_days = Number(document.getElementById("editLeadTime").value);
+
+  const res = await fetch(`/api/skus/${encodeURIComponent(sku)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ on_hand_units, lead_time_days }),
+  });
+  const out = await res.json();
+  if (!res.ok) {
+    showToast(`Error: ${out.detail || "Update failed"}`);
+    return;
+  }
+  closeStockModal();
+  showToast(`Updated ${sku} stock to ${fmtNum(on_hand_units)} units (${lead_time_days}d lead)`);
+  if (state.view === "inventory") await loadInventoryView();
+  else await loadOverview();
+});
+
+/* ==================== VIEW 4: DATA WAREHOUSE ==================== */
 async function loadDatasetView() {
   const sku = document.getElementById("dataSkuFilter").value;
   const res = await fetch(`/api/dataset?limit=80${sku ? `&sku=${encodeURIComponent(sku)}` : ""}`);
@@ -468,25 +528,38 @@ async function loadDatasetView() {
 
   document.getElementById("fullMetadataList").innerHTML = [
     ["Source Dataset", m.source_name || "Rossmann Retail Store Sales"],
-    ["Raw Rows Scanned", fmtNum(m.raw_total_rows || 0)],
+    ["Raw Records Scanned", fmtNum(m.raw_total_rows || 0)],
     ["SQLite Warehouse Rows", fmtNum(m.warehouse_rows || 0)],
     ["Active SKUs", m.sku_count || data.skus.length],
     ["Date Range", `${m.date_min || ""} → ${m.date_max || ""}`],
-    ["Ingested At (UTC)", m.ingested_at_utc || "--"],
+    ["Last Updated (UTC)", m.last_updated_utc || m.ingested_at_utc || "--"],
   ]
-    .map(([k, v]) => `<div class="cycle-item"><span>${k}</span><strong class="tabular">${v}</strong></div>`)
+    .map(([k, v]) => `<div class="kv-row"><span>${escHtml(k)}</span><strong class="mono">${escHtml(v)}</strong></div>`)
     .join("");
+
+  const customSkus = data.skus.filter((k) => Number(k.source_store_id || 0) === 0);
+  document.getElementById("customSkusList").innerHTML = customSkus.length
+    ? customSkus
+        .map(
+          (k) => `
+          <div class="kv-row" style="margin-bottom:6px;align-items:center;">
+            <span><strong class="mono">${escHtml(k.sku)}</strong> · ${escHtml(k.sku_name)} (${fmtNum(k.record_count)} rows)</span>
+            <button class="btn btn-danger-soft btn-sm" onclick="deleteCustomSku('${escHtml(k.sku)}')">Delete</button>
+          </div>`
+        )
+        .join("")
+    : `<div style="color:var(--text-muted);font-size:12px;">No custom SKUs uploaded yet. Download the 120d template above to test live ingestion.</div>`;
 
   document.getElementById("datasetTableBody").innerHTML = data.records
     .map(
       (r) => `
       <tr>
-        <td class="tabular">${r.date}</td>
-        <td style="font-weight:600">${r.sku}</td>
-        <td>${r.category}</td>
-        <td class="tabular">${r.source_store_id || "Custom"}</td>
-        <td class="tabular" style="font-weight:700">${r.daily_demand}</td>
-        <td class="tabular">${fmtNum(r.raw_sales)}</td>
+        <td class="mono">${escHtml(r.date)}</td>
+        <td class="mono" style="font-weight:600">${escHtml(r.sku)}</td>
+        <td>${escHtml(r.category)}</td>
+        <td class="num mono">${r.source_store_id || "Custom"}</td>
+        <td class="num mono" style="font-weight:600">${r.daily_demand}</td>
+        <td class="num mono">${fmtNum(r.raw_sales)}</td>
         <td>${r.is_promo ? '<span class="badge badge-info">Promo</span>' : "—"}</td>
         <td>${r.is_holiday ? '<span class="badge badge-watch">Holiday</span>' : "—"}</td>
       </tr>`
@@ -494,25 +567,59 @@ async function loadDatasetView() {
     .join("");
 }
 
-/* ==================== VIEW 5: SAP ERP EXPORT ==================== */
+async function deleteCustomSku(sku) {
+  const res = await fetch(`/api/skus/${encodeURIComponent(sku)}`, { method: "DELETE" });
+  if (res.ok) {
+    showToast(`Deleted custom SKU ${sku}`);
+    await loadOverview();
+    await loadDatasetView();
+  }
+}
+
+/* ==================== VIEW 5: SAP S/4HANA EXPORT ==================== */
 async function loadSapView() {
   const { surge, delay, service_level } = state.scenario;
   const res = await fetch(`/api/export-sap?surge=${surge}&delay=${delay}&service_level=${service_level}`);
   const data = await res.json();
   state.lastSapPayload = data;
+
+  const h = data.PO_HEADER || {};
+  document.getElementById("sapHeaderSummary").innerHTML = [
+    ["BAPI Function", data.BAPI_NAME || "BAPI_PO_CREATE1"],
+    ["Company / Org", `${h.COMP_CODE || "OC01"} / ${h.PURCH_ORG || "OC10"}`],
+    ["Order Lines", `${data.REPLENISHMENT_LINES_COUNT} SKUs`],
+    ["Total Net Value", fmtUsd(h.TOTAL_ORDER_VALUE_USD || 0)],
+  ]
+    .map(
+      ([lbl, val]) => `
+      <div class="kpi-card compact">
+        <div class="kpi-label">${escHtml(lbl)}</div>
+        <div class="kpi-value mono" style="font-size:19px;">${escHtml(val)}</div>
+      </div>`
+    )
+    .join("");
+
   document.getElementById("sapLineCount").textContent = `${data.REPLENISHMENT_LINES_COUNT} Order Line${data.REPLENISHMENT_LINES_COUNT === 1 ? "" : "s"}`;
   document.getElementById("sapMetaSub").textContent = `Scenario: Surge ${surge}% · Delay +${delay}d · Service Level ${Math.round(service_level * 100)}%`;
   document.getElementById("sapJsonPre").textContent = JSON.stringify(data, null, 2);
 }
 
 /* ==================== EVENT WIRING ==================== */
-document.querySelectorAll(".nav-btn[data-view]").forEach((btn) => {
+document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
 
+document.getElementById("outlookMetricToggle").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("seg-btn")) return;
+  document.querySelectorAll("#outlookMetricToggle .seg-btn").forEach((b) => b.classList.remove("active"));
+  e.target.classList.add("active");
+  state.outlookMetric = e.target.dataset.metric;
+  if (state.overview?.demand_outlook) renderOverviewOutlookChart(state.overview.demand_outlook);
+});
+
 document.getElementById("alertFilterTabs").addEventListener("click", (e) => {
-  if (!e.target.classList.contains("pill-tab")) return;
-  document.querySelectorAll("#alertFilterTabs .pill-tab").forEach((t) => t.classList.remove("active"));
+  if (!e.target.classList.contains("seg-btn")) return;
+  document.querySelectorAll("#alertFilterTabs .seg-btn").forEach((t) => t.classList.remove("active"));
   e.target.classList.add("active");
   state.alertFilter = e.target.dataset.filter;
   renderAlerts();
@@ -548,15 +655,14 @@ document.getElementById("btnRetrainModel").addEventListener("click", async () =>
       body: JSON.stringify({ sku: state.activeSku }),
     });
     const out = await res.json();
-    showToast(`Retrained ${out.sku} — Accuracy ${out.metrics.accuracy_pct}%`);
+    showToast(`Retrained ${out.sku} — Accuracy ${out.metrics.accuracy_pct}% (CV ${out.metrics.cv_accuracy_pct}%)`);
     await loadForecastView();
   } finally {
     btn.disabled = false;
-    btn.textContent = "Retrain ML Model";
+    btn.textContent = "Retrain Model";
   }
 });
 
-// Inventory Scenario Sliders
 document.getElementById("invSurgeSlider").addEventListener("input", (e) => {
   state.scenario.surge = Number(e.target.value);
   document.getElementById("invSurgeVal").textContent = `${state.scenario.surge}%`;
@@ -589,22 +695,96 @@ document.getElementById("budgetCapSlider").addEventListener("input", (e) => {
   loadBudgetOptimization();
 });
 
-/* ==================== AI COPILOT DRAWER ==================== */
+document.getElementById("btnDownloadCsv").addEventListener("click", () => {
+  const { surge, delay, service_level } = state.scenario;
+  window.location.href = `/api/export-csv?surge=${surge}&delay=${delay}&service_level=${service_level}`;
+});
+
+// Drag-and-Drop CSV Upload
+const csvDrop = document.getElementById("csvDropzone");
+const csvInput = document.getElementById("csvFileInput");
+["dragenter", "dragover"].forEach((ev) =>
+  csvDrop.addEventListener(ev, (e) => {
+    e.preventDefault();
+    csvDrop.classList.add("dragover");
+  })
+);
+["dragleave", "drop"].forEach((ev) =>
+  csvDrop.addEventListener(ev, (e) => {
+    e.preventDefault();
+    csvDrop.classList.remove("dragover");
+  })
+);
+csvDrop.addEventListener("drop", (e) => {
+  const files = e.dataTransfer?.files;
+  if (files && files.length) {
+    csvInput.files = files;
+    document.getElementById("csvFileLabel").textContent = `Selected: ${files[0].name}`;
+  }
+});
+
+document.getElementById("dataSkuFilter").addEventListener("change", loadDatasetView);
+csvInput.addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  document.getElementById("csvFileLabel").textContent = f ? `Selected: ${f.name}` : "Drop a .csv file here or click to browse";
+});
+
+document.getElementById("csvUploadForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("btnUploadCsv");
+  btn.disabled = true;
+  btn.textContent = "Ingesting & Training...";
+  try {
+    const fd = new FormData(e.target);
+    const res = await fetch("/api/upload-csv", { method: "POST", body: fd });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.detail || "Upload failed");
+    showToast(`Ingested ${out.ingestion.rows_ingested} rows for ${out.ingestion.sku} (${out.metrics.accuracy_pct}% acc)`);
+    e.target.reset();
+    document.getElementById("csvFileLabel").textContent = "Drop a .csv file here or click to browse";
+    await loadOverview();
+    await loadDatasetView();
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Ingest & Train Model";
+  }
+});
+
+document.getElementById("btnCopySap").addEventListener("click", () => {
+  if (!state.lastSapPayload) return;
+  navigator.clipboard.writeText(JSON.stringify(state.lastSapPayload, null, 2));
+  showToast("Copied SAP BAPI JSON to clipboard");
+});
+document.getElementById("btnDownloadSap").addEventListener("click", () => {
+  if (!state.lastSapPayload) return;
+  const blob = new Blob([JSON.stringify(state.lastSapPayload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "SAP_BAPI_PO_CREATE1.json";
+  a.click();
+});
+
+/* ==================== COPILOT DRAWER (XSS-SAFE) ==================== */
 function toggleCopilotDrawer(forceState) {
   const drawer = document.getElementById("aiDrawer");
-  if (typeof forceState === "boolean") {
-    drawer.classList.toggle("open", forceState);
-  } else {
-    drawer.classList.toggle("open");
-  }
+  if (typeof forceState === "boolean") drawer.classList.toggle("open", forceState);
+  else drawer.classList.toggle("open");
+}
+
+function formatSafeMarkdown(raw) {
+  return escHtml(raw)
+    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.*?)\*/g, "<em>$1</em>")
+    .replace(/`(.*?)`/g, "<code class='mono'>$1</code>");
 }
 
 function appendAiMessage(text, role, meta = "") {
   const wrap = document.getElementById("aiMessages");
   const div = document.createElement("div");
   div.className = `ai-msg ${role}`;
-  const formatted = text.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>").replace(/\*(.*?)\*/g, "<em>$1</em>");
-  div.innerHTML = formatted + (meta ? `<div class="ai-msg-meta">${meta}</div>` : "");
+  div.innerHTML = formatSafeMarkdown(text) + (meta ? `<div class="ai-msg-meta">${escHtml(meta)}</div>` : "");
   wrap.appendChild(div);
   wrap.scrollTop = wrap.scrollHeight;
 }
@@ -637,55 +817,6 @@ document.getElementById("aiChatForm").addEventListener("submit", (e) => {
   if (!q) return;
   inp.value = "";
   sendCopilotPrompt(q);
-});
-
-document.getElementById("btnDownloadCsv").addEventListener("click", () => {
-  const { surge, delay, service_level } = state.scenario;
-  window.location.href = `/api/export-csv?surge=${surge}&delay=${delay}&service_level=${service_level}`;
-});
-
-// CSV Upload
-document.getElementById("dataSkuFilter").addEventListener("change", loadDatasetView);
-document.getElementById("csvFileInput").addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  document.getElementById("csvFileLabel").textContent = f ? `Selected: ${f.name}` : "Click to choose a .csv file";
-});
-document.getElementById("csvUploadForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById("btnUploadCsv");
-  btn.disabled = true;
-  btn.textContent = "Ingesting & Training...";
-  try {
-    const fd = new FormData(e.target);
-    const res = await fetch("/api/upload-csv", { method: "POST", body: fd });
-    const out = await res.json();
-    if (!res.ok) throw new Error(out.detail || "Upload failed");
-    showToast(`Ingested ${out.ingestion.rows_ingested} rows for ${out.ingestion.sku} (Accuracy ${out.metrics.accuracy_pct}%)`);
-    e.target.reset();
-    document.getElementById("csvFileLabel").textContent = "Click to choose a .csv file";
-    await loadOverview();
-    await loadDatasetView();
-  } catch (err) {
-    showToast(`Error: ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Ingest & Train Model";
-  }
-});
-
-// SAP Export Actions
-document.getElementById("btnCopySap").addEventListener("click", () => {
-  if (!state.lastSapPayload) return;
-  navigator.clipboard.writeText(JSON.stringify(state.lastSapPayload, null, 2));
-  showToast("Copied SAP BAPI JSON to clipboard");
-});
-document.getElementById("btnDownloadSap").addEventListener("click", () => {
-  if (!state.lastSapPayload) return;
-  const blob = new Blob([JSON.stringify(state.lastSapPayload, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "SAP_BAPI_PO_CREATE1.json";
-  a.click();
 });
 
 // Boot

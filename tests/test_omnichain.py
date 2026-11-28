@@ -1,9 +1,8 @@
 """
-OmniChain AI — Automated Unit & API Integration Test Suite
+OmniChain AI — Automated Unit & FastAPI Integration Test Suite (v4.0)
 Run via: python -m unittest discover -s tests -v
 """
 
-import io
 import os
 import sys
 import unittest
@@ -43,29 +42,35 @@ class TestOmniChainAI(unittest.TestCase):
         self.assertIn("summary", body)
         self.assertIn("demand_outlook", body)
         self.assertGreaterEqual(len(body["demand_outlook"]), 10)
+        self.assertIn("total_revenue_usd", body["demand_outlook"][0])
         self.assertGreater(body["summary"]["avg_forecast_accuracy_pct"], 85.0)
+        self.assertIn("abc_xyz", body["skus"][0])
 
-    def test_04_ml_forecaster_beats_naive_baseline(self):
+    def test_04_ml_forecaster_4_benchmarks_and_cv(self):
         fc = DemandForecaster("SKU-POULTRY-1200").load_or_train()
         self.assertGreater(fc.metrics["accuracy_pct"], 88.0)
+        self.assertGreater(fc.metrics["cv_accuracy_pct"], 85.0)
+        self.assertEqual(fc.metrics["cv_folds"], 3)
         self.assertGreater(fc.metrics["skill_vs_baseline_pct"], 20.0)
-        self.assertEqual(len(fc.benchmarks), 3)
+        self.assertEqual(len(fc.benchmarks), 4)
 
-    def test_05_forecast_endpoint_with_surge(self):
+    def test_05_forecast_endpoint_monotonic_quantiles_and_surge(self):
         base = self.client.get("/api/forecast?sku=SKU-POULTRY-1200&horizon=60&surge=0").json()
         surged = self.client.get("/api/forecast?sku=SKU-POULTRY-1200&horizon=60&surge=25").json()
         self.assertEqual(len(base["forecast"]), 60)
         self.assertGreater(surged["total_predicted_units"], base["total_predicted_units"])
-        first_pt = base["forecast"][0]
-        self.assertGreaterEqual(first_pt["upper_bound"], first_pt["predicted_demand"])
-        self.assertLessEqual(first_pt["lower_bound"], first_pt["predicted_demand"])
+        for pt in base["forecast"]:
+            self.assertGreaterEqual(pt["upper_bound"], pt["predicted_demand"])
+            self.assertLessEqual(pt["lower_bound"], pt["predicted_demand"])
 
-    def test_06_inventory_stress_test_increases_rop(self):
+    def test_06_inventory_stress_test_and_abc_xyz(self):
         base = self.client.get("/api/inventory?surge=0&delay=0&service_level=0.95").json()
         stressed = self.client.get("/api/inventory?surge=30&delay=15&service_level=0.99").json()
         base_rop = base["skus"][0]["reorder_point"]
         stressed_rop = stressed["skus"][0]["reorder_point"]
         self.assertGreater(stressed_rop, base_rop)
+        self.assertIn(base["skus"][0]["abc_class"], ("A", "B", "C"))
+        self.assertIn(base["skus"][0]["xyz_class"], ("X", "Y", "Z"))
 
     def test_07_sap_bapi_and_csv_exports(self):
         sap = self.client.get("/api/export-sap?surge=20&delay=10&service_level=0.95")
@@ -76,35 +81,91 @@ class TestOmniChainAI(unittest.TestCase):
 
         csv_resp = self.client.get("/api/export-csv?surge=0&delay=0&service_level=0.95")
         self.assertEqual(csv_resp.status_code, 200)
-        self.assertIn("Reorder Point (ROP)", csv_resp.text)
+        self.assertIn("ABC-XYZ", csv_resp.text)
 
-    def test_08_dataset_explorer_endpoint(self):
+    def test_08_dataset_explorer_and_sample_template(self):
         resp = self.client.get("/api/dataset?sku=SKU-POULTRY-1200&limit=25")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(len(data["records"]), 25)
         self.assertEqual(data["records"][0]["sku"], "SKU-POULTRY-1200")
 
-    def test_09_isolation_forest_anomalies_and_quantile_coverage(self):
+        tpl = self.client.get("/api/sample-csv")
+        self.assertEqual(tpl.status_code, 200)
+        self.assertIn("date,daily_demand,is_promo,is_holiday", tpl.text)
+
+    def test_09_isolation_forest_anomalies(self):
         resp = self.client.get("/api/anomalies?sku=SKU-POULTRY-1200")
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertGreater(body["anomalies_count"], 5)
         self.assertIn("driver", body["anomalies"][0])
 
-    def test_10_cfo_budget_optimizer_and_ai_copilot(self):
+    def test_10_exact_knapsack_budget_optimizer_and_copilot(self):
         opt = self.client.get("/api/optimize-budget?budget_usd=150000&surge=15&delay=10")
         self.assertEqual(opt.status_code, 200)
-        summary = opt.json()["summary"]
-        self.assertLessEqual(summary["budget_spent_usd"], 150000.0)
-        self.assertGreater(summary["revenue_protected_usd"], 0)
+        body = opt.json()
+        self.assertIn("Knapsack", body["solver"])
+        self.assertLessEqual(body["summary"]["budget_spent_usd"], 150000.0)
+        self.assertGreater(body["summary"]["revenue_protected_usd"], 0)
 
         cop = self.client.post(
             "/api/copilot",
             json={"query": "How should we allocate our procurement budget?", "surge": 10, "delay": 5, "budget_usd": 150000},
         )
         self.assertEqual(cop.status_code, 200)
-        self.assertIn("Budget", cop.json()["answer"])
+        self.assertIn("Knapsack", cop.json()["answer"])
+
+        cop_sku = self.client.post(
+            "/api/copilot",
+            json={"query": "Give me status on poultry", "surge": 0, "delay": 0, "budget_usd": 200000},
+        )
+        self.assertEqual(cop_sku.status_code, 200)
+        self.assertIn("SKU-POULTRY-1200", cop_sku.json()["answer"])
+
+    def test_11_live_stock_adjustment_persists_and_restores(self):
+        skus_before = self.client.get("/api/skus").json()["skus"]
+        poultry = next(s for s in skus_before if s["sku"] == "SKU-POULTRY-1200")
+        orig_stock = poultry["on_hand_units"]
+        orig_lt = poultry["lead_time_days"]
+
+        patch_res = self.client.patch(
+            "/api/skus/SKU-POULTRY-1200",
+            json={"on_hand_units": orig_stock + 500, "lead_time_days": orig_lt},
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.json()["sku"]["on_hand_units"], orig_stock + 500)
+
+        # Restore original stock cleanly
+        restore_res = self.client.patch(
+            "/api/skus/SKU-POULTRY-1200",
+            json={"on_hand_units": orig_stock, "lead_time_days": orig_lt},
+        )
+        self.assertEqual(restore_res.status_code, 200)
+
+    def test_12_custom_csv_upload_train_and_cleanup(self):
+        csv_text = self.client.get("/api/sample-csv").text.encode("utf-8")
+        up = self.client.post(
+            "/api/upload-csv",
+            files={"file": ("test_upload.csv", csv_text, "text/csv")},
+            data={
+                "sku_code": "SKU-TEST-TMP",
+                "sku_name": "Temp Test SKU",
+                "category": "Test Category",
+                "origin_port": "Jebel Ali (AEJEA)",
+                "unit_cost_usd": "18.0",
+                "unit_price_usd": "26.0",
+                "lead_time_days": "25",
+            },
+        )
+        self.assertEqual(up.status_code, 200)
+        self.assertGreater(up.json()["metrics"]["accuracy_pct"], 80.0)
+
+        dl = self.client.delete("/api/skus/SKU-TEST-TMP")
+        self.assertEqual(dl.status_code, 200)
+        model_file = os.path.join(ROOT, "models", "SKU-TEST-TMP.joblib")
+        if os.path.exists(model_file):
+            os.remove(model_file)
 
 
 if __name__ == "__main__":

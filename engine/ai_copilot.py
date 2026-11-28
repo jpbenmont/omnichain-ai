@@ -1,15 +1,14 @@
 """
-OmniChain AI — Agentic S&OP Decision Copilot
-Grounds every response in live SQLite warehouse metrics, Quantile GBR forecasts,
-Isolation Forest demand anomalies, and Constrained Working Capital Optimization.
-Supports optional live Gemini API synthesis via `.env` (GEMINI_API_KEY) with a
-rock-solid local tool-calling reasoning fallback so every query works 100% live.
+OmniChain AI — Grounded S&OP Decision Copilot
+Grounds every response in live SQLite warehouse metrics, Conformal Quantile GBR forecasts,
+3-fold CV metrics, Isolation Forest demand anomalies, ABC-XYZ segmentation, and Exact DP Knapsack allocation.
+Supports optional live Gemini API via `.env` (GEMINI_API_KEY) with deterministic local fallback.
 """
 
 import json
 import os
 import urllib.request
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from engine.forecaster import DemandForecaster
 from engine.inventory_optimizer import InventoryOptimizer
@@ -62,6 +61,7 @@ class SOPCopilot:
                 {
                     "sku": s["sku"],
                     "category": s["category"],
+                    "abc_xyz": s["abc_xyz"],
                     "status": s["status"],
                     "dos": s["days_of_supply"],
                     "lead_time": s["effective_lead_time_days"],
@@ -97,35 +97,53 @@ class SOPCopilot:
         cap = ctx["capital_plan"]
         anomalies = ctx["top_anomalies"]
 
-        if any(k in q for k in ["budget", "capital", "allocat", "cash", "cfo", "roi"]):
+        # SKU-specific deep dive if query names any SKU or category
+        for item in skus:
+            if item["sku"].lower() in q or any(tok in q for tok in item["category"].lower().split() if len(tok) > 3):
+                fc = DemandForecaster(item["sku"]).load_or_train()
+                m = fc.metrics
+                lines = [
+                    f"**SKU Deep-Dive — {item['sku']} ({item['abc_xyz']} · {item['status']}):**",
+                    f"• **Coverage:** {item['on_hand_units']:,} on-hand (**{item['days_of_supply']}d DOS**) vs **{item['effective_lead_time_days']}d** transit from {item['origin_port']}.",
+                    f"• **Thresholds:** Safety Stock **{item['safety_stock']:,}** · ROP **{item['reorder_point']:,}** · EOQ **{item['eoq_units']:,}** units.",
+                    f"• **ML Accuracy:** **{m.get('accuracy_pct')}%** holdout (**{m.get('cv_accuracy_pct')}%** 3-fold CV), P05–P95 coverage **{m.get('quantile_coverage_pct')}%**.",
+                    f"• **Action:** Order **{item['recommended_containers']} container(s)** (${item['order_value_usd']:,.0f}) · Sales at risk: **${item['sales_at_risk_usd']:,.0f}**.",
+                ]
+                return {
+                    "mode": "Local S&OP Telemetry + Conformal Quantile GBR",
+                    "answer": "\n".join(lines),
+                    "recommended_view": "forecast",
+                }
+
+        if any(k in q for k in ["budget", "capital", "allocat", "cash", "cfo", "roi", "knapsack"]):
             cs = cap["summary"]
             lines = [
-                f"**Constrained Capital Plan (${cs['budget_usd']:,.0f} Budget):**",
-                f"• Allocated **${cs['budget_spent_usd']:,.0f}** ({cs['budget_utilization_pct']}% utilization) across **{cs['containers_funded']} containers**.",
+                f"**Exact DP Knapsack Capital Plan (${cs['budget_usd']:,.0f} Budget):**",
+                f"• Allocated **${cs['budget_spent_usd']:,.0f}** ({cs['budget_utilization_pct']}% utilization) across **{cs['containers_funded']} / {cs['containers_needed']} containers**.",
                 f"• Protects **${cs['revenue_protected_usd']:,.0f}** in at-risk revenue (**{cs['capital_roi_x']}x revenue-to-capital ROI**).",
             ]
             for a in cap["allocations"]:
                 if a["containers_funded"] > 0:
                     lines.append(
-                        f"• Priority: **{a['sku']}** → Fund **{a['containers_funded']} box(es)** (${a['allocated_usd']:,.0f}) protecting ${a['revenue_protected_usd']:,.0f}."
+                        f"• **{a['sku']}** ({a['abc_xyz']}): Fund **{a['containers_funded']} box(es)** (${a['allocated_usd']:,.0f}) protecting ${a['revenue_protected_usd']:,.0f}."
                     )
             return {
-                "mode": "Local Analytical Engine (Grounded SQLite + Optimizer)",
+                "mode": "Local Exact 0/1 Knapsack Optimizer",
                 "answer": "\n".join(lines),
                 "recommended_view": "inventory",
             }
 
         if any(k in q for k in ["anomal", "shock", "spike", "outlier", "isolation"]):
             lines = [
-                f"**Isolation Forest Demand Shock Report ({len(anomalies)} top anomalies across 5,652 real records):**"
+                f"**Isolation Forest Demand Shock Report ({len(anomalies)} top anomalies):**"
             ]
             for a in anomalies[:4]:
                 lines.append(
                     f"• **{a['sku']}** ({a['date']}): Actual **{a['actual_demand']}** vs Baseline {a['expected_baseline']} (**{a['deviation_pct']:+.1f}%**) — *{a['driver']}*."
                 )
-            lines.append("• Recommendation: Maintain P95 safety buffer on SKUs with repeated promo/holiday spikes.")
+            lines.append("• Action: Keep P95 quantile safety buffers active on volatile Y/Z SKUs ahead of promotional windows.")
             return {
-                "mode": "Local Analytical Engine (Isolation Forest)",
+                "mode": "Local Isolation Forest Anomaly Engine",
                 "answer": "\n".join(lines),
                 "recommended_view": "forecast",
             }
@@ -133,31 +151,30 @@ class SOPCopilot:
         if any(k in q for k in ["stockout", "risk", "critical", "urgent", "delay", "port"]):
             ranked = sorted(skus, key=lambda x: x["sales_at_risk_usd"], reverse=True)
             lines = [
-                f"**Stockout & Transit Risk Assessment (Surge {inv['scenario']['surge_pct']:+.0f}%, Delay +{inv['scenario']['transit_delay_days']}d):**",
-                f"• **{s['critical_skus']} Critical** and **{s['watch_skus']} Watch** SKUs with **${s['total_sales_at_risk_usd']:,.0f}** total sales at risk.",
+                f"**Stockout & Transit Risk (Surge {inv['scenario']['surge_pct']:+.0f}%, Delay +{inv['scenario']['transit_delay_days']}d):**",
+                f"• **{s['critical_skus']} Critical** and **{s['watch_skus']} Watch** SKUs with **${s['total_sales_at_risk_usd']:,.0f}** sales at risk.",
             ]
             for item in ranked[:3]:
                 lines.append(
-                    f"• **{item['sku']}** ({item['status']}): **{item['days_of_supply']}d** cover vs **{item['effective_lead_time_days']}d** transit → Order **{item['recommended_containers']} containers** (${item['order_value_usd']:,.0f})."
+                    f"• **{item['sku']}** ({item['abc_xyz']} · {item['status']}): **{item['days_of_supply']}d** cover vs **{item['effective_lead_time_days']}d** transit → Order **{item['recommended_containers']} box(es)** (${item['order_value_usd']:,.0f})."
                 )
             return {
-                "mode": "Local Analytical Engine (ROP & Transit Telemetry)",
+                "mode": "Local ROP & Maritime Lead-Time Engine",
                 "answer": "\n".join(lines),
                 "recommended_view": "inventory",
             }
 
-        # Default: Executive S&OP Briefing
         best_sku = max(skus, key=lambda x: x["model_accuracy_pct"])
         worst_risk = max(skus, key=lambda x: x["sales_at_risk_usd"])
         lines = [
-            f"**Executive S&OP Briefing ({s['total_skus']} SKUs · Real Rossmann Warehouse):**",
-            f"• **ML Accuracy:** Portfolio averages **{s['avg_forecast_accuracy_pct']}%** out-of-sample accuracy (top: **{best_sku['sku']}** at {best_sku['model_accuracy_pct']}%).",
-            f"• **Immediate Action:** **{s['total_containers_to_order']} containers** recommended (**${s['total_order_value_usd']:,.0f}** PO value) to mitigate **${s['total_sales_at_risk_usd']:,.0f}** in sales at risk.",
-            f"• **Highest Risk Corridor:** **{worst_risk['sku']}** from {worst_risk['origin_port']} ({worst_risk['days_of_supply']}d on hand vs {worst_risk['effective_lead_time_days']}d lead time).",
-            "• **Next Step:** Open **S&OP Planner** to test budget allocation or export the live `BAPI_PO_CREATE1` JSON to SAP.",
+            f"**Executive S&OP Briefing ({s['total_skus']} SKUs · Rossmann Warehouse):**",
+            f"• **ML Accuracy:** Portfolio averages **{s['avg_forecast_accuracy_pct']}%** holdout accuracy (top: **{best_sku['sku']}** at {best_sku['model_accuracy_pct']}%).",
+            f"• **Replenishment:** **{s['total_containers_to_order']} containers** recommended (**${s['total_order_value_usd']:,.0f}** PO value) against **${s['total_sales_at_risk_usd']:,.0f}** sales at risk.",
+            f"• **Top Risk Corridor:** **{worst_risk['sku']}** ({worst_risk['abc_xyz']}) from {worst_risk['origin_port']} ({worst_risk['days_of_supply']}d cover vs {worst_risk['effective_lead_time_days']}d transit).",
+            "• **Next Step:** Stress-test port delays in **S&OP Planner** or export the synchronized SAP `BAPI_PO_CREATE1` payload.",
         ]
         return {
-            "mode": "Local Analytical Engine (Grounded SQLite + Quantile GBR)",
+            "mode": "Local S&OP Analytical Engine",
             "answer": "\n".join(lines),
             "recommended_view": "overview",
         }

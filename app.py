@@ -1,9 +1,11 @@
 """
-OmniChain AI — Production FastAPI Server
-Serves Real-Data ML Time-Series Forecasting, S&OP Inventory Optimization,
-Live CSV Ingestion, SAP S/4HANA BAPI Exports, and the Multi-Page SaaS Dashboard.
+OmniChain AI — Production FastAPI Server (v4.0)
+Serves Conformal Quantile ML Time-Series Forecasting, ABC-XYZ S&OP Inventory Optimization,
+Exact DP Knapsack Budget Allocation, Live CSV Ingestion, SAP S/4HANA BAPI Exports,
+and the Operational Control Tower UI.
 """
 
+from contextlib import asynccontextmanager
 import os
 from typing import Optional
 import uvicorn
@@ -11,16 +13,20 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engine.database import (
+    DB_PATH,
+    delete_custom_sku,
+    generate_sample_csv_template,
     get_all_skus,
     get_metadata,
     get_sample_records,
     get_sku_info,
     ingest_custom_csv,
+    update_sku_stock,
 )
-from engine.forecaster import DemandForecaster
+from engine.forecaster import DemandForecaster, invalidate_model_cache, train_all_models
 from engine.inventory_optimizer import InventoryOptimizer
 from engine.ai_copilot import SOPCopilot
 
@@ -28,10 +34,23 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 os.makedirs(STATIC_DIR, exist_ok=True)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not os.path.exists(DB_PATH):
+        from scripts.download_data import build_warehouse, download_raw_dataset
+
+        raw_path = download_raw_dataset()
+        build_warehouse(raw_path)
+    train_all_models(force=False)
+    yield
+
+
 app = FastAPI(
     title="OmniChain AI — Demand Forecasting & S&OP Planning Engine",
-    description="Applied Machine Learning Demand Forecaster & Cold-Chain S&OP Platform powered by real retail time-series data.",
-    version="3.0.0",
+    description="Probabilistic Quantile ML Demand Forecaster, Isolation Forest Anomaly Detector, and Cold-Chain S&OP Platform.",
+    version="4.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -51,10 +70,15 @@ class RetrainRequest(BaseModel):
 
 
 class CopilotRequest(BaseModel):
-    query: str
+    query: str = Field(..., min_length=1)
     surge: float = 0.0
     delay: int = 0
     budget_usd: float = 200000.0
+
+
+class StockUpdateRequest(BaseModel):
+    on_hand_units: Optional[int] = Field(None, ge=0, le=10000000)
+    lead_time_days: Optional[int] = Field(None, ge=1, le=180)
 
 
 @app.get("/api/health")
@@ -64,7 +88,7 @@ def health_check():
     return {
         "status": "healthy",
         "service": "OmniChain AI",
-        "version": "3.0.0",
+        "version": "4.0.0",
         "sku_count": len(skus),
         "skus": skus,
         "dataset_source": meta.get("source_name", "SQLite Warehouse"),
@@ -83,6 +107,41 @@ def get_overview():
 @app.get("/api/skus")
 def list_skus():
     return {"skus": get_all_skus()}
+
+
+@app.patch("/api/skus/{sku}")
+def patch_sku_stock(sku: str, req: StockUpdateRequest):
+    try:
+        updated = update_sku_stock(
+            sku=sku,
+            on_hand_units=req.on_hand_units,
+            lead_time_days=req.lead_time_days,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail=f"SKU '{sku}' not found.")
+        return {"status": "updated", "sku": updated}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/api/skus/{sku}")
+def remove_custom_sku(sku: str):
+    try:
+        ok = delete_custom_sku(sku)
+        if not ok:
+            raise HTTPException(status_code=404, detail=f"SKU '{sku}' not found.")
+        invalidate_model_cache(sku)
+        return {"status": "deleted", "sku": sku}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.get("/api/forecast")
@@ -194,6 +253,15 @@ def inspect_dataset(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.get("/api/sample-csv")
+def download_sample_csv():
+    return PlainTextResponse(
+        content=generate_sample_csv_template(days=120),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=omnichain_sample_demand_120d.csv"},
+    )
+
+
 @app.post("/api/upload-csv")
 async def upload_custom_csv(
     file: UploadFile = File(...),
@@ -276,9 +344,12 @@ def serve_root():
 
 
 if __name__ == "__main__":
+    port = int(os.getenv("PORT", "8000"))
+    host = os.getenv("HOST", "0.0.0.0" if os.getenv("RENDER") else "127.0.0.1")
+    is_render = bool(os.getenv("RENDER"))
     print("=" * 64)
-    print("  OmniChain AI — Demand Forecasting & S&OP Planning Engine")
-    print("  Dashboard: http://127.0.0.1:8000")
-    print("  API Docs : http://127.0.0.1:8000/docs")
+    print(f"  OmniChain AI v4.0 — Demand Forecasting & S&OP Planning Engine")
+    print(f"  Dashboard: http://{host}:{port}")
+    print(f"  API Docs : http://{host}:{port}/docs")
     print("=" * 64)
-    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("app:app", host=host, port=port, reload=not is_render)

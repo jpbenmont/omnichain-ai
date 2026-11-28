@@ -3,46 +3,58 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OmniChain AI — Demand Forecasting & S&OP Planning</title>
+  <title>OmniChain AI — Demand Forecasting &amp; S&amp;OP Control Tower</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Midnight Navy Icon Rail -->
+    <!-- Clean Labeled Left Sidebar -->
     <aside class="sidebar" aria-label="Primary Navigation">
-      <div class="brand-mark" title="OmniChain AI">OC</div>
+      <div class="sidebar-brand">
+        <div class="brand-mark">OC</div>
+        <div class="brand-meta">
+          <div class="brand-name">OmniChain</div>
+          <div class="brand-ver">S&amp;OP Engine v4.0</div>
+        </div>
+      </div>
+
+      <div class="nav-group-label">Workspace</div>
       <nav class="nav-list">
-        <button class="nav-btn active" data-view="overview" aria-label="Overview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-          <span class="nav-tip">Overview</span>
+        <button class="nav-item active" data-view="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>Overview</span>
         </button>
-        <button class="nav-btn" data-view="forecast" aria-label="Demand Forecasting">
+        <button class="nav-item" data-view="forecast">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
-          <span class="nav-tip">Demand Forecasting</span>
+          <span>Demand &amp; ML Lab</span>
         </button>
-        <button class="nav-btn" data-view="inventory" aria-label="S&OP Planner">
+        <button class="nav-item" data-view="inventory">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7l8.7 5 8.7-5M12 22V12"/></svg>
-          <span class="nav-badge" id="criticalNavBadge">0</span>
-          <span class="nav-tip">S&OP & Inventory</span>
+          <span>S&amp;OP &amp; Budget</span>
+          <span class="nav-count" id="criticalNavBadge">0</span>
         </button>
-        <button class="nav-btn" data-view="data" aria-label="Data Warehouse & Upload">
+        <button class="nav-item" data-view="data">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          <span class="nav-tip">Data & CSV Upload</span>
+          <span>Data Warehouse</span>
         </button>
-        <button class="nav-btn" data-view="sap" aria-label="SAP ERP Export">
+        <button class="nav-item" data-view="sap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h6"/></svg>
-          <span class="nav-tip">SAP ERP Export</span>
+          <span>SAP S/4HANA PO</span>
         </button>
       </nav>
+
       <div class="sidebar-footer">
-        <a class="nav-btn" href="/docs" target="_blank" title="Swagger API Docs">
+        <div class="sidebar-meta-box">
+          <div class="sidebar-meta-row"><span>Warehouse</span><strong class="mono" id="sideRows">--</strong></div>
+          <div class="sidebar-meta-row"><span>Active Models</span><strong class="mono" id="sideModels">--</strong></div>
+        </div>
+        <a class="nav-item" href="/docs" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
-          <span class="nav-tip">FastAPI Docs</span>
+          <span>OpenAPI / Swagger</span>
         </a>
-        <div class="avatar-pill" title="Jayaprakash P — Data Scientist">JP</div>
       </div>
     </aside>
 
@@ -50,176 +62,100 @@
     <div class="main-wrap">
       <header class="topbar">
         <div class="topbar-left">
-          <div class="workspace-icon">OC</div>
-          <div>
-            <div class="workspace-title">OmniChain AI</div>
-            <div class="workspace-sub" id="topbarSubtitle">Overview · Real-Data Demand & Cold-Chain S&OP</div>
-          </div>
+          <div class="breadcrumb" id="topbarTitle">Overview</div>
+          <span class="topbar-sep">/</span>
+          <div class="topbar-sub" id="topbarSubtitle">Cold-Chain Demand &amp; Working Capital Control Tower</div>
         </div>
         <div class="topbar-right">
           <div class="search-box">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7c8ba1" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-            <input type="text" id="globalSkuSearch" placeholder="Jump to SKU or category...">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" id="globalSkuSearch" placeholder="Jump to SKU or category (Enter)...">
           </div>
-          <div class="status-chip-amber" id="topbarAlertChip">Loading planning cycle...</div>
-          <div class="sync-text"><span class="sync-dot"></span><span id="topbarSync">Live SQLite + ML</span></div>
+          <span class="status-pill" id="topbarAlertChip">Loading cycle...</span>
+          <button class="btn btn-primary btn-sm" id="btnOpenCopilot" onclick="toggleCopilotDrawer(true)">S&amp;OP Copilot</button>
         </div>
       </header>
 
       <main class="content">
         <!-- ===================== VIEW 1: OVERVIEW ===================== -->
         <section class="view active" id="view-overview">
-          <div class="pipeline-strip">
-            <div class="pipeline-left">
-              <div>
-                <div class="pipeline-kicker">ACTIVE S&OP PIPELINE</div>
-                <div class="pipeline-title">Real Rossmann Retail Time-Series · Gradient Boosting Forecast</div>
-              </div>
+          <div class="page-head">
+            <div>
+              <h1 class="page-title">Portfolio Control Tower</h1>
+              <p class="page-desc" id="overviewDesc">Real Rossmann time-series warehouse · Conformal Quantile GBR forecasting · 95% service target</p>
             </div>
-            <div class="pipeline-steps">
-              <span class="step-pill">1. SQLite Ingest</span><span class="step-arrow">→</span>
-              <span class="step-pill">2. Lag &amp; Cyclical Features</span><span class="step-arrow">→</span>
-              <span class="step-pill">3. ML Forecast</span><span class="step-arrow">→</span>
-              <span class="step-pill">4. ROP &amp; Buffer</span><span class="step-arrow">→</span>
-              <span class="step-pill">5. SAP PO</span>
-              <button class="btn btn-gold btn-sm" onclick="switchView('inventory')">Open S&OP Planner →</button>
+            <div class="head-actions">
+              <button class="btn btn-outline btn-sm" onclick="switchView('forecast')">Inspect ML Models</button>
+              <button class="btn btn-dark btn-sm" onclick="switchView('inventory')">Open S&amp;OP Stress-Test</button>
             </div>
           </div>
 
-          <div class="grid-hero">
-            <div class="hero-card">
-              <div>
-                <div class="hero-kicker" id="heroDateKicker">ENTERPRISE S&OP COMMAND CENTER</div>
-                <h1 class="hero-title">Demand &amp; Cold-Chain<br><span>planning in one view.</span></h1>
-                <p class="hero-desc" id="heroSummaryText">
-                  Chronological Gradient Boosting models trained on 5,652 real historical daily records, optimizing safety stocks across 45-day maritime transit corridors.
-                </p>
+          <!-- 4 Crisp Executive KPI Cards -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">30-Day Demand Projection</span>
+                <span class="kpi-tag">ML Forecast</span>
               </div>
-              <div class="hero-bottom">
-                <div class="hero-actions">
-                  <button class="btn btn-coral" onclick="toggleCopilotDrawer(true)">✦ Ask OmniChain AI</button>
-                  <button class="btn btn-ghost-dark" onclick="switchView('inventory')">Review Decisions →</button>
-                </div>
-                <div class="hero-chips">
-                  <div class="hero-stat-chip">
-                    <span class="chip-label">Forecast accuracy</span>
-                    <span class="chip-val tabular" id="heroAccuracy">--%</span>
-                  </div>
-                  <div class="hero-stat-chip">
-                    <span class="chip-label">Sales at risk</span>
-                    <span class="chip-val tabular" id="heroRisk">$--</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header" style="margin-bottom:8px;">
-                <div>
-                  <div class="card-title">Warehouse Provenance</div>
-                  <div class="card-subtitle">Verified public internet time-series</div>
-                </div>
-                <span class="badge badge-info">SQLite Live</span>
-              </div>
-              <div class="cycle-list" id="provenanceSummaryList">
-                <div class="cycle-item"><span>Source Dataset</span><strong>Rossmann Retail</strong></div>
-                <div class="cycle-item"><span>Raw Records Scanned</span><strong class="tabular" id="metaRawRows">--</strong></div>
-                <div class="cycle-item"><span>Active Daily Series</span><strong class="tabular" id="metaWarehouseRows">--</strong></div>
-                <div class="cycle-item"><span>Date Span</span><strong class="tabular" id="metaDateSpan">--</strong></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4 Pastel KPI Cards -->
-          <div class="grid-4">
-            <div class="card kpi-card tint-sky">
-              <div>
-                <div class="kpi-head">
-                  <div class="kpi-icon sky">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/></svg>
-                  </div>
-                  <button class="btn btn-outline btn-sm" onclick="switchView('forecast')">↗</button>
-                </div>
-                <div class="kpi-label">Demand Pulse</div>
-                <div class="kpi-value tabular" id="kpiDemand30d">--</div>
-                <div class="kpi-sub">units projected, next 30 days</div>
+              <div class="kpi-value mono" id="kpiDemand30d">--</div>
+              <div class="kpi-meta-row">
+                <span id="kpiRev30d">Est. $-- revenue</span>
+                <strong class="mono" id="kpiAccFooter">--% acc.</strong>
               </div>
               <div class="spark-wrap" id="spark1"></div>
-              <div class="kpi-footer">
-                <div><span>Avg Accuracy</span><strong class="tabular" id="kpiAccFooter">--%</strong></div>
-                <div><span>Active SKUs</span><strong class="tabular" id="kpiSkuCount">--</strong></div>
-              </div>
             </div>
 
-            <div class="card kpi-card tint-indigo">
-              <div>
-                <div class="kpi-head">
-                  <div class="kpi-icon indigo">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg>
-                  </div>
-                  <button class="btn btn-outline btn-sm" onclick="switchView('inventory')">↗</button>
-                </div>
-                <div class="kpi-label">Replenishment Queue</div>
-                <div class="kpi-value tabular" id="kpiContainers">--</div>
-                <div class="kpi-sub">containers recommended to order</div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Replenishment Queue</span>
+                <span class="kpi-tag tag-warn" id="kpiCritTag">-- Critical</span>
+              </div>
+              <div class="kpi-value mono" id="kpiContainers">--</div>
+              <div class="kpi-meta-row">
+                <span>Containers to book</span>
+                <strong class="mono" id="kpiOrderVal">$-- PO</strong>
               </div>
               <div class="spark-wrap" id="spark2"></div>
-              <div class="kpi-footer">
-                <div><span>PO Value</span><strong class="tabular" id="kpiOrderVal">$--</strong></div>
-                <div><span>Critical SKUs</span><strong class="tabular" style="color:var(--coral-600)" id="kpiCritical">--</strong></div>
-              </div>
             </div>
 
-            <div class="card kpi-card tint-coral">
-              <div>
-                <div class="kpi-head">
-                  <div class="kpi-icon coral">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg>
-                  </div>
-                  <button class="btn btn-outline btn-sm" onclick="switchView('inventory')">↗</button>
-                </div>
-                <div class="kpi-label">Inventory Capital</div>
-                <div class="kpi-value tabular" id="kpiCapital">$--</div>
-                <div class="kpi-sub">on-hand stock value across hubs</div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Sales Exposure at Risk</span>
+                <span class="kpi-tag tag-danger" id="kpiWatchTag">-- Watch</span>
+              </div>
+              <div class="kpi-value mono text-danger" id="kpiRiskVal">$--</div>
+              <div class="kpi-meta-row">
+                <span>On-hand capital</span>
+                <strong class="mono" id="kpiCapital">$--</strong>
               </div>
               <div class="spark-wrap" id="spark3"></div>
-              <div class="kpi-footer">
-                <div><span>Sales at Risk</span><strong class="tabular" style="color:var(--coral-600)" id="kpiRiskFooter">$--</strong></div>
-                <div><span>Watch SKUs</span><strong class="tabular" id="kpiWatch">--</strong></div>
-              </div>
             </div>
 
-            <div class="card kpi-card tint-emerald">
-              <div>
-                <div class="kpi-head">
-                  <div class="kpi-icon emerald">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                  </div>
-                  <button class="btn btn-outline btn-sm" onclick="switchView('data')">↗</button>
-                </div>
-                <div class="kpi-label">In-Stock Readiness</div>
-                <div class="kpi-value tabular" id="kpiInStock">--%</div>
-                <div class="kpi-sub">service coverage at 95% target</div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Service Readiness</span>
+                <span class="kpi-tag tag-ok">95% SLA</span>
+              </div>
+              <div class="kpi-value mono" id="kpiInStock">--%</div>
+              <div class="kpi-meta-row">
+                <span>Healthy coverage</span>
+                <strong class="mono" id="kpiHealthy">--</strong>
               </div>
               <div class="spark-wrap" id="spark4"></div>
-              <div class="kpi-footer">
-                <div><span>Healthy SKUs</span><strong class="tabular" style="color:var(--emerald-600)" id="kpiHealthy">--</strong></div>
-                <div><span>ERP Target</span><strong>SAP S/4HANA</strong></div>
-              </div>
             </div>
           </div>
 
-          <!-- Demand Outlook + Planning Health -->
+          <!-- Main Split: Demand Outlook Chart + ABC-XYZ SKU Health Matrix -->
           <div class="grid-8-4">
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Demand Outlook</div>
-                  <div class="card-subtitle">Monthly real historical demand vs 4-month Gradient Boosting projection</div>
+                  <div class="panel-title">Demand Outlook — Historical vs 4-Month ML Projection</div>
+                  <div class="panel-sub">Aggregated across all active SKUs from SQLite warehouse &amp; recursive Quantile GBR</div>
                 </div>
-                <div class="legend-inline">
-                  <span><span class="legend-dot" style="background:#1e2d4d"></span>Historical Sold</span>
-                  <span><span class="legend-dot" style="background:#0ea5e9"></span>ML Forecast</span>
+                <div class="segmented" id="outlookMetricToggle">
+                  <button class="seg-btn active" data-metric="units">Units</button>
+                  <button class="seg-btn" data-metric="revenue">Revenue ($)</button>
                 </div>
               </div>
               <div class="chart-box">
@@ -227,52 +163,49 @@
               </div>
             </div>
 
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Planning Health</div>
-                  <div class="card-subtitle">Live model &amp; buffer diagnostics</div>
+                  <div class="panel-title">ABC-XYZ Coverage Matrix</div>
+                  <div class="panel-sub">Click any SKU to open ML diagnostics</div>
                 </div>
+                <span class="mono-pill" id="metaDateSpan">--</span>
               </div>
-              <div class="rings-grid" id="planningHealthRings"></div>
-              <div class="health-pills">
-                <div class="health-pill"><span>SKUs Healthy</span><strong class="tabular" id="healthHealthyPill">--</strong></div>
-                <div class="health-pill"><span>Models Trained</span><strong class="tabular" id="healthModelsPill">--</strong></div>
-                <div class="health-pill"><span>Target SLA</span><strong class="tabular">95.0%</strong></div>
-              </div>
+              <div class="sku-matrix" id="abcMatrixList"></div>
             </div>
           </div>
 
-          <!-- Priority Alerts -->
-          <div class="card">
-            <div class="card-header">
+          <!-- Priority Exceptions Table -->
+          <div class="panel">
+            <div class="panel-head">
               <div>
-                <div class="card-title">Priority Decisions &amp; Stockout Alerts</div>
-                <div class="card-subtitle">Automated exceptions calculated from effective maritime lead times</div>
+                <div class="panel-title">Priority Stockout &amp; Reorder Exceptions</div>
+                <div class="panel-sub">Ranked by Days of Supply vs effective maritime transit lead time</div>
               </div>
-              <div class="pill-tabs" id="alertFilterTabs">
-                <button class="pill-tab active" data-filter="all">All</button>
-                <button class="pill-tab" data-filter="urgent">Urgent Only</button>
+              <div class="segmented" id="alertFilterTabs">
+                <button class="seg-btn active" data-filter="all">All</button>
+                <button class="seg-btn" data-filter="urgent">Critical</button>
+                <button class="seg-btn" data-filter="warning">Watch</button>
               </div>
             </div>
             <div id="overviewAlertsList"></div>
           </div>
         </section>
 
-        <!-- ===================== VIEW 2: FORECASTING ===================== -->
+        <!-- ===================== VIEW 2: FORECASTING & ML LAB ===================== -->
         <section class="view" id="view-forecast">
-          <div class="page-header">
+          <div class="page-head">
             <div>
-              <h1 class="page-title">Demand Forecasting &amp; ML Evaluation</h1>
-              <p class="page-desc">Chronological 80/20 holdout evaluation, 90% confidence intervals, and feature attribution</p>
+              <h1 class="page-title">Demand Forecasting &amp; Model Diagnostics</h1>
+              <p class="page-desc">Chronological 80/20 holdout, 3-fold walk-forward CV, Conformal P05–P95 bands &amp; Isolation Forest shocks</p>
             </div>
-            <div class="controls-bar">
-              <div class="field-group">
-                <span class="field-label">Select SKU</span>
+            <div class="toolbar-inline">
+              <div class="field">
+                <label>SKU</label>
                 <select id="fcSkuSelect"></select>
               </div>
-              <div class="field-group">
-                <span class="field-label">Horizon</span>
+              <div class="field">
+                <label>Horizon</label>
                 <select id="fcHorizonSelect">
                   <option value="30">30 Days</option>
                   <option value="60">60 Days</option>
@@ -280,74 +213,92 @@
                   <option value="120">120 Days</option>
                 </select>
               </div>
-              <div class="field-group">
-                <span class="field-label">Surge Simulation (<span id="fcSurgeVal">0%</span>)</span>
+              <div class="field" style="min-width:165px;">
+                <label>Surge Scenario: <strong class="mono" id="fcSurgeVal">0%</strong></label>
                 <input type="range" id="fcSurgeSlider" min="-20" max="50" step="5" value="0">
               </div>
-              <button class="btn btn-navy" id="btnRetrainModel" style="margin-top:16px;">Retrain ML Model</button>
+              <button class="btn btn-dark btn-sm" id="btnRetrainModel" style="align-self:flex-end;">Retrain Model</button>
             </div>
           </div>
 
-          <div class="grid-4" style="margin-bottom:16px;">
-            <div class="card"><div class="kpi-label">Out-of-Sample Accuracy</div><div class="kpi-value tabular" id="fcAcc">--%</div><div class="kpi-sub" id="fcMape">MAPE: --%</div></div>
-            <div class="card"><div class="kpi-label">Skill vs Seasonal Naive</div><div class="kpi-value tabular" style="color:var(--emerald-600)" id="fcSkill">+--%</div><div class="kpi-sub">MAPE error reduction vs Lag-7</div></div>
-            <div class="card"><div class="kpi-label">Projected Total Units</div><div class="kpi-value tabular" id="fcTotalUnits">--</div><div class="kpi-sub" id="fcAvgDaily">Avg -- / day</div></div>
-            <div class="card"><div class="kpi-label">Holdout RMSE / MAE</div><div class="kpi-value tabular" id="fcRmse">--</div><div class="kpi-sub" id="fcTestWindow">Test window: --</div></div>
+          <div class="kpi-grid">
+            <div class="kpi-card compact">
+              <div class="kpi-label">Holdout Accuracy</div>
+              <div class="kpi-value mono" id="fcAcc">--%</div>
+              <div class="kpi-sub mono" id="fcMape">MAPE --% · MAE --</div>
+            </div>
+            <div class="kpi-card compact">
+              <div class="kpi-label">3-Fold Walk-Forward CV</div>
+              <div class="kpi-value mono" id="fcCvAcc">--%</div>
+              <div class="kpi-sub mono" id="fcCvMape">Expanding-window MAPE --%</div>
+            </div>
+            <div class="kpi-card compact">
+              <div class="kpi-label">Skill vs Seasonal Naive</div>
+              <div class="kpi-value mono text-ok" id="fcSkill">+--%</div>
+              <div class="kpi-sub">MAPE reduction vs Lag-7</div>
+            </div>
+            <div class="kpi-card compact">
+              <div class="kpi-label">Conformal P05–P95 Coverage</div>
+              <div class="kpi-value mono" id="fcCoverage">--%</div>
+              <div class="kpi-sub mono" id="fcTotalUnits">Projected: -- units</div>
+            </div>
           </div>
 
-          <div class="card" style="margin-bottom:16px;">
-            <div class="card-header">
+          <div class="panel" style="margin-bottom:16px;">
+            <div class="panel-head">
               <div>
-                <div class="card-title" id="fcChartTitle">Forward Demand Forecast with 90% Prediction Band</div>
-                <div class="card-subtitle">Recent 30-day actuals connected to recursive multi-step Gradient Boosting projection</div>
+                <div class="panel-title" id="fcChartTitle">Forward Demand Projection</div>
+                <div class="panel-sub" id="fcTestWindow">35-day actuals (red pins = Isolation Forest anomalies) + recursive forecast with calibrated 90% band</div>
               </div>
+              <span class="mono-pill" id="fcAvgDaily">Avg -- / day</span>
             </div>
             <div class="chart-box-tall"><canvas id="forecastMainChart"></canvas></div>
           </div>
 
           <div class="grid-2">
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Out-of-Sample Backtest (Actual vs Predicted)</div>
-                  <div class="card-subtitle">Last 45 days of unseen chronological test holdout</div>
+                  <div class="panel-title">Unseen Chronological Holdout Backtest</div>
+                  <div class="panel-sub">Last 45 days of strict out-of-sample test window</div>
                 </div>
+                <span class="mono-pill" id="fcRmse">RMSE --</span>
               </div>
               <div class="chart-box"><canvas id="backtestChart"></canvas></div>
             </div>
 
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Model Benchmarks &amp; Feature Importance</div>
-                  <div class="card-subtitle">Transparent comparison against Random Forest &amp; Seasonal Naive</div>
+                  <div class="panel-title">4-Model Benchmark &amp; Feature Attribution</div>
+                  <div class="panel-sub">Evaluated identically on chronological holdout</div>
                 </div>
               </div>
               <div class="table-wrap" style="margin-bottom:16px;">
                 <table>
                   <thead>
-                    <tr><th>Algorithm</th><th>Accuracy</th><th>MAPE</th><th>RMSE</th><th>R²</th></tr>
+                    <tr><th>Model</th><th class="num">Accuracy</th><th class="num">MAPE</th><th class="num">RMSE</th><th class="num">R²</th></tr>
                   </thead>
                   <tbody id="benchmarkTableBody"></tbody>
                 </table>
               </div>
-              <div class="field-label" style="margin-bottom:10px;">Top 6 Gradient Boosting Feature Importances</div>
+              <div class="section-micro">Top 6 Feature Importances (GBR)</div>
               <div id="featureImpList"></div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
+          <div class="panel">
+            <div class="panel-head">
               <div>
-                <div class="card-title">Isolation Forest Demand Shock &amp; Anomaly Log</div>
-                <div class="card-subtitle">Unsupervised anomaly detection over real historical daily series (3% contamination threshold)</div>
+                <div class="panel-title">Isolation Forest Demand Anomaly Log</div>
+                <div class="panel-sub">Unsupervised shock detection over real daily series (3% contamination)</div>
               </div>
-              <span class="badge badge-info" id="fcCoverageBadge">P05-P95 Coverage: --%</span>
+              <span class="mono-pill" id="fcAnomalyCount">0 Flagged</span>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Date</th><th>Actual Demand</th><th>30d Baseline</th><th>Deviation</th><th>Direction</th><th>Detected Driver</th><th>Severity</th></tr>
+                  <tr><th>Date</th><th class="num">Actual</th><th class="num">30d Baseline</th><th class="num">Deviation</th><th>Direction</th><th>Root-Cause Driver</th><th>Severity</th></tr>
                 </thead>
                 <tbody id="anomaliesTableBody"></tbody>
               </table>
@@ -355,63 +306,67 @@
           </div>
         </section>
 
-        <!-- ===================== VIEW 3: S&OP PLANNER ===================== -->
+        <!-- ===================== VIEW 3: S&OP & CFO BUDGET PLANNER ===================== -->
         <section class="view" id="view-inventory">
-          <div class="page-header">
+          <div class="page-head">
             <div>
-              <h1 class="page-title">S&OP Inventory &amp; Scenario Stress-Test</h1>
-              <p class="page-desc">Dynamic Reorder Points (ROP), Safety Stock buffers, EOQ, and maritime port delay simulations</p>
+              <h1 class="page-title">S&amp;OP Stress-Test &amp; Capital Allocation</h1>
+              <p class="page-desc">Dynamic Safety Stock, ROP, EOQ, live warehouse stock adjustments &amp; Exact 0/1 Knapsack CFO budget solver</p>
             </div>
-            <div class="controls-bar">
-              <button class="btn btn-outline" id="btnDownloadCsv">Download CSV Plan</button>
-              <button class="btn btn-navy" onclick="switchView('sap')">Export SAP BAPI JSON →</button>
+            <div class="head-actions">
+              <button class="btn btn-outline btn-sm" id="btnDownloadCsv">Export CSV Plan</button>
+              <button class="btn btn-dark btn-sm" onclick="switchView('sap')">Open SAP BAPI JSON</button>
             </div>
           </div>
 
-          <div class="card" style="margin-bottom:16px;">
-            <div class="controls-bar" style="justify-content:space-between;">
-              <div class="field-group" style="min-width:210px;">
-                <span class="field-label">Demand Surge Stress: <strong id="invSurgeVal">0%</strong></span>
+          <div class="panel" style="margin-bottom:16px;">
+            <div class="stress-grid">
+              <div class="field">
+                <label>Demand Surge Stress: <strong class="mono" id="invSurgeVal">0%</strong></label>
                 <input type="range" id="invSurgeSlider" min="-20" max="50" step="5" value="0">
               </div>
-              <div class="field-group" style="min-width:210px;">
-                <span class="field-label">Port / Transit Delay: <strong id="invDelayVal">0 days</strong></span>
+              <div class="field">
+                <label>Maritime / Port Delay: <strong class="mono" id="invDelayVal">0 days</strong></label>
                 <input type="range" id="invDelaySlider" min="0" max="30" step="2" value="0">
               </div>
-              <div class="field-group">
-                <span class="field-label">Target Service Level</span>
+              <div class="field">
+                <label>Target Service Level</label>
                 <select id="invServiceSelect">
                   <option value="0.90">90% (Z = 1.28)</option>
                   <option value="0.95" selected>95% (Z = 1.65)</option>
                   <option value="0.99">99% (Z = 2.33)</option>
                 </select>
               </div>
-              <button class="btn btn-outline btn-sm" id="btnResetScenario">Reset Baseline</button>
+              <div style="display:flex;align-items:flex-end;justify-content:flex-end;">
+                <button class="btn btn-outline btn-sm" id="btnResetScenario">Reset Baseline</button>
+              </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
+          <div class="panel" style="margin-bottom:16px;">
+            <div class="panel-head">
               <div>
-                <div class="card-title">SKU Replenishment Matrix</div>
-                <div class="card-subtitle">Click any SKU row to inspect its ML forecast &amp; backtest</div>
+                <div class="panel-title">SKU Replenishment &amp; Buffer Matrix</div>
+                <div class="panel-sub">Click Adjust to update real on-hand stock or lead time in SQLite; click SKU to view ML forecast</div>
               </div>
-              <div class="sync-text" id="invScenarioBadge">Baseline Scenario</div>
+              <span class="mono-pill" id="invScenarioBadge">Baseline Scenario</span>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>SKU &amp; Corridor</th>
-                    <th>On-Hand</th>
-                    <th>Avg Daily</th>
-                    <th>Eff. Lead Time</th>
-                    <th>Safety Stock</th>
-                    <th>Reorder Point</th>
-                    <th>Days of Supply</th>
-                    <th>Order Rec.</th>
-                    <th>Order Value</th>
+                    <th>Class</th>
+                    <th class="num">On-Hand</th>
+                    <th class="num">Daily</th>
+                    <th class="num">Lead</th>
+                    <th class="num">Safety</th>
+                    <th class="num">ROP</th>
+                    <th class="num">DOS</th>
+                    <th class="num">Order Rec.</th>
+                    <th class="num">PO Value</th>
                     <th>Status</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody id="inventoryTableBody"></tbody>
@@ -420,22 +375,22 @@
           </div>
 
           <!-- CFO Working Capital Budget Allocator -->
-          <div class="card" style="margin-top:16px;">
-            <div class="card-header">
+          <div class="panel">
+            <div class="panel-head">
               <div>
-                <div class="card-title">CFO Working Capital Budget Optimizer (Operations Research)</div>
-                <div class="card-subtitle">Maximizes stockout revenue protected per $1 deployed under a hard procurement budget cap</div>
+                <div class="panel-title">CFO Capital Allocator — Exact 0/1 Dynamic Programming Knapsack</div>
+                <div class="panel-sub">Globally maximizes risk-weighted stockout revenue protected under a hard procurement budget cap</div>
               </div>
-              <div class="field-group" style="min-width:250px;">
-                <span class="field-label">Procurement Budget Cap: <strong id="budgetCapVal">$200,000</strong></span>
+              <div class="field" style="min-width:250px;">
+                <label>Procurement Budget Cap: <strong class="mono" id="budgetCapVal">$200,000</strong></label>
                 <input type="range" id="budgetCapSlider" min="50000" max="600000" step="25000" value="200000">
               </div>
             </div>
-            <div class="grid-4" style="margin-bottom:14px;" id="budgetSummaryCards"></div>
+            <div class="kpi-grid" style="margin-bottom:14px;" id="budgetSummaryCards"></div>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>SKU</th><th>Status</th><th>Containers Needed</th><th>Optimal Funded</th><th>Unfunded</th><th>Allocated Capital</th><th>Revenue Protected</th></tr>
+                  <tr><th>SKU</th><th>Class</th><th>Status</th><th class="num">Needed</th><th class="num">Optimal Funded</th><th class="num">Unfunded</th><th class="num">Capital Deployed</th><th class="num">Revenue Protected</th></tr>
                 </thead>
                 <tbody id="budgetTableBody"></tbody>
               </table>
@@ -443,64 +398,72 @@
           </div>
         </section>
 
-        <!-- ===================== VIEW 4: DATA & CSV UPLOAD ===================== -->
+        <!-- ===================== VIEW 4: DATA WAREHOUSE & CSV UPLOAD ===================== -->
         <section class="view" id="view-data">
-          <div class="page-header">
+          <div class="page-head">
             <div>
-              <h1 class="page-title">Data Warehouse &amp; Live CSV Ingestion</h1>
-              <p class="page-desc">Inspect the downloaded public Rossmann records or upload your own SKU CSV to train a live model</p>
+              <h1 class="page-title">SQLite Data Warehouse &amp; Custom CSV Ingestion</h1>
+              <p class="page-desc">Inspect public Rossmann store series or upload any custom daily demand CSV to train a live Conformal GBR model</p>
+            </div>
+            <div class="head-actions">
+              <a class="btn btn-outline btn-sm" href="/api/sample-csv">Download 120d Sample CSV</a>
             </div>
           </div>
 
           <div class="grid-2">
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Upload Custom Demand CSV</div>
-                  <div class="card-subtitle">Required columns: <code>date</code> and <code>daily_demand</code> (or <code>sales</code>/<code>quantity</code>), min 60 rows</div>
+                  <div class="panel-title">Ingest Custom SKU Time-Series</div>
+                  <div class="panel-sub">Requires <code>date</code> + <code>daily_demand</code> (or <code>sales</code>/<code>quantity</code>), minimum 60 daily rows</div>
                 </div>
               </div>
               <form id="csvUploadForm">
-                <div class="grid-2" style="gap:10px;margin-bottom:10px;">
-                  <div class="field-group"><span class="field-label">SKU Code</span><input type="text" name="sku_code" placeholder="SKU-CUSTOM-01" required></div>
-                  <div class="field-group"><span class="field-label">SKU Name</span><input type="text" name="sku_name" placeholder="Frozen Shrimp 10kg" required></div>
-                  <div class="field-group"><span class="field-label">Unit Cost (USD)</span><input type="number" step="0.1" name="unit_cost_usd" value="22.0" required></div>
-                  <div class="field-group"><span class="field-label">Lead Time (Days)</span><input type="number" name="lead_time_days" value="35" required></div>
+                <div class="form-grid-2">
+                  <div class="field"><label>SKU Code</label><input type="text" name="sku_code" placeholder="SKU-UREA-50KG" required></div>
+                  <div class="field"><label>SKU Name</label><input type="text" name="sku_name" placeholder="Granular Urea 50kg Bag" required></div>
+                  <div class="field"><label>Category</label><input type="text" name="category" value="Agri & Fertilizers" required></div>
+                  <div class="field"><label>Origin Port</label><input type="text" name="origin_port" value="Jebel Ali, UAE (AEJEA)" required></div>
+                  <div class="field"><label>Unit Cost ($)</label><input type="number" step="0.1" name="unit_cost_usd" value="22.0" required></div>
+                  <div class="field"><label>Unit Price ($)</label><input type="number" step="0.1" name="unit_price_usd" value="29.5" required></div>
+                  <div class="field"><label>Lead Time (Days)</label><input type="number" name="lead_time_days" value="30" required></div>
                 </div>
                 <div class="dropzone" id="csvDropzone" onclick="document.getElementById('csvFileInput').click()">
                   <input type="file" id="csvFileInput" name="file" accept=".csv" style="display:none" required>
-                  <div style="font-weight:700;color:var(--text-primary);margin-bottom:4px;" id="csvFileLabel">Click to choose a .csv file</div>
-                  <div style="font-size:12px;color:var(--text-muted);">Automatically ingests into SQLite &amp; trains a fresh Gradient Boosting model</div>
+                  <div class="dropzone-title" id="csvFileLabel">Drop a .csv file here or click to browse</div>
+                  <div class="dropzone-sub">Writes directly to SQLite &amp; trains Quantile GBR + Isolation Forest immediately</div>
                 </div>
                 <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-                  <button type="submit" class="btn btn-navy" id="btnUploadCsv">Ingest &amp; Train Model</button>
+                  <button type="submit" class="btn btn-dark" id="btnUploadCsv">Ingest &amp; Train Model</button>
                 </div>
               </form>
             </div>
 
-            <div class="card">
-              <div class="card-header">
+            <div class="panel">
+              <div class="panel-head">
                 <div>
-                  <div class="card-title">Dataset Provenance &amp; Audit Metadata</div>
-                  <div class="card-subtitle">Reproducible via <code>python scripts/download_data.py</code></div>
+                  <div class="panel-title">Dataset Provenance &amp; Catalog Audit</div>
+                  <div class="panel-sub">Reproducible via <code>python scripts/download_data.py</code></div>
                 </div>
               </div>
-              <div class="cycle-list" id="fullMetadataList"></div>
+              <div class="kv-list" id="fullMetadataList"></div>
+              <div class="section-micro" style="margin-top:16px;">Custom Uploaded SKUs</div>
+              <div id="customSkusList" style="font-size:12.5px;color:var(--text-muted);">No custom SKUs uploaded yet.</div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
+          <div class="panel">
+            <div class="panel-head">
               <div>
-                <div class="card-title">Live SQLite Warehouse Explorer</div>
-                <div class="card-subtitle">Most recent real historical records stored in <code>data/omnichain.db</code></div>
+                <div class="panel-title">Warehouse Records Preview</div>
+                <div class="panel-sub">Latest daily records stored in <code>data/omnichain.db</code></div>
               </div>
-              <select id="dataSkuFilter"><option value="">All SKUs</option></select>
+              <select id="dataSkuFilter" style="width:auto;min-width:220px;"><option value="">All SKUs</option></select>
             </div>
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Date</th><th>SKU</th><th>Category</th><th>Source Store ID</th><th>Daily Demand</th><th>Raw Sales</th><th>Promo</th><th>Holiday</th></tr>
+                  <tr><th>Date</th><th>SKU</th><th>Category</th><th class="num">Store ID</th><th class="num">Daily Demand</th><th class="num">Raw Sales</th><th>Promo</th><th>Holiday</th></tr>
                 </thead>
                 <tbody id="datasetTableBody"></tbody>
               </table>
@@ -508,26 +471,28 @@
           </div>
         </section>
 
-        <!-- ===================== VIEW 5: SAP ERP EXPORT ===================== -->
+        <!-- ===================== VIEW 5: SAP S/4HANA EXPORT ===================== -->
         <section class="view" id="view-sap">
-          <div class="page-header">
+          <div class="page-head">
             <div>
               <h1 class="page-title">SAP S/4HANA Purchase Order Export</h1>
-              <p class="page-desc">Production-structured <code>BAPI_PO_CREATE1</code> payload synchronized with your active S&OP scenario</p>
+              <p class="page-desc">Synchronized <code>BAPI_PO_CREATE1</code> JSON payload reflecting active S&amp;OP scenario &amp; live warehouse stock</p>
             </div>
-            <div class="controls-bar">
-              <button class="btn btn-outline" id="btnCopySap">Copy JSON</button>
-              <button class="btn btn-navy" id="btnDownloadSap">Download JSON</button>
+            <div class="head-actions">
+              <button class="btn btn-outline btn-sm" id="btnCopySap">Copy JSON</button>
+              <button class="btn btn-dark btn-sm" id="btnDownloadSap">Download JSON</button>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
+          <div class="kpi-grid" style="margin-bottom:16px;" id="sapHeaderSummary"></div>
+
+          <div class="panel">
+            <div class="panel-head">
               <div>
-                <div class="card-title">Live BAPI_PO_CREATE1 Payload</div>
-                <div class="card-subtitle" id="sapMetaSub">Synced with current S&OP scenario parameters</div>
+                <div class="panel-title">BAPI_PO_CREATE1 Structured Payload</div>
+                <div class="panel-sub" id="sapMetaSub">Synced with current S&amp;OP scenario</div>
               </div>
-              <span class="badge badge-healthy" id="sapLineCount">0 Order Lines</span>
+              <span class="mono-pill" id="sapLineCount">0 Lines</span>
             </div>
             <pre class="code-block" id="sapJsonPre">Loading SAP payload...</pre>
           </div>
@@ -536,34 +501,60 @@
     </div>
   </div>
 
-  <!-- Floating Ask OmniChain AI Copilot -->
-  <button class="ai-fab" id="aiFabBtn" onclick="toggleCopilotDrawer()">
-    <span class="ai-fab-dot"></span> Ask OmniChain AI
-  </button>
+  <!-- Live Stock & Lead-Time Adjustment Modal -->
+  <div class="modal-backdrop" id="stockModalBackdrop" onclick="if(event.target===this) closeStockModal()">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="stockModalTitle">
+      <div class="modal-head">
+        <div>
+          <div class="panel-title" id="stockModalTitle">Adjust Warehouse Stock</div>
+          <div class="panel-sub" id="stockModalSub">Updates SQLite immediately and recalculates ROP, DOS &amp; SAP PO</div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeStockModal()">Close</button>
+      </div>
+      <form id="stockEditForm">
+        <input type="hidden" id="editSkuCode">
+        <div class="form-grid-2" style="margin-top:14px;">
+          <div class="field">
+            <label>On-Hand Units (Cartons)</label>
+            <input type="number" id="editOnHand" min="0" required>
+          </div>
+          <div class="field">
+            <label>Base Lead Time (Days)</label>
+            <input type="number" id="editLeadTime" min="1" max="180" required>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeStockModal()">Cancel</button>
+          <button type="submit" class="btn btn-dark btn-sm">Save to SQLite</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-  <aside class="ai-drawer" id="aiDrawer" aria-label="OmniChain AI S&OP Copilot">
-    <div class="ai-drawer-head">
+  <!-- Slide-Over S&OP Copilot Drawer -->
+  <aside class="copilot-drawer" id="aiDrawer" aria-label="OmniChain S&OP Copilot">
+    <div class="copilot-head">
       <div>
-        <div style="font-weight:800;font-size:15px;">OmniChain AI Strategist</div>
-        <div style="font-size:11.5px;color:#93c5fd;">Live SQLite + Quantile ML + Budget Optimizer</div>
+        <div class="copilot-title">S&amp;OP Decision Copilot</div>
+        <div class="copilot-sub">Grounded in SQLite · Conformal GBR · DP Knapsack</div>
       </div>
-      <button class="btn btn-ghost-dark btn-sm" onclick="toggleCopilotDrawer(false)">✕</button>
+      <button class="btn btn-ghost btn-sm" onclick="toggleCopilotDrawer(false)">Close</button>
     </div>
-    <div class="ai-drawer-body" id="aiMessages">
+    <div class="copilot-body" id="aiMessages">
       <div class="ai-msg bot">
-        Ask me anything about your live S&OP inventory, stockout risk under port delays, Isolation Forest demand anomalies, or optimal CFO budget allocation.
-        <div class="ai-msg-meta">Grounded in real-time SQLite warehouse telemetry</div>
+        Ask about SKU stockout risk, 3-fold CV accuracy, Isolation Forest demand anomalies, or Exact Knapsack budget allocation for your current scenario.
+        <div class="ai-msg-meta">Grounded in live SQLite warehouse telemetry</div>
       </div>
     </div>
-    <div class="ai-quick-prompts">
-      <button class="ai-chip" onclick="sendCopilotPrompt('Give me an executive S&OP briefing')">Executive Briefing</button>
-      <button class="ai-chip" onclick="sendCopilotPrompt('Which SKUs face critical stockout risk?')">Stockout Risk</button>
-      <button class="ai-chip" onclick="sendCopilotPrompt('How should we allocate our procurement budget for max ROI?')">Budget Allocation</button>
-      <button class="ai-chip" onclick="sendCopilotPrompt('Show the top Isolation Forest demand anomalies')">Demand Anomalies</button>
+    <div class="copilot-chips">
+      <button class="chip" onclick="sendCopilotPrompt('Give me an executive S&OP briefing')">Executive Briefing</button>
+      <button class="chip" onclick="sendCopilotPrompt('Which SKUs face critical stockout risk?')">Stockout Risk</button>
+      <button class="chip" onclick="sendCopilotPrompt('How should we allocate our procurement budget for max ROI?')">Knapsack Budget</button>
+      <button class="chip" onclick="sendCopilotPrompt('Show the top Isolation Forest demand anomalies')">Anomalies</button>
     </div>
-    <form class="ai-drawer-foot" id="aiChatForm">
-      <input type="text" id="aiChatInput" placeholder="Ask about risk, budget, or anomalies..." required>
-      <button type="submit" class="btn btn-navy btn-sm">Send</button>
+    <form class="copilot-foot" id="aiChatForm">
+      <input type="text" id="aiChatInput" placeholder="Ask about a SKU, risk, or budget..." required>
+      <button type="submit" class="btn btn-dark btn-sm">Send</button>
     </form>
   </aside>
 

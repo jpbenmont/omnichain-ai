@@ -1,14 +1,16 @@
 """
 OmniChain AI — Parameterized SQLite Analytical Warehouse Layer
 Handles all database queries, provenance metadata, monthly rollups,
-and live CSV ingestion safely with parameterized queries.
+live stock adjustments, sample CSV generation, and custom CSV ingestion.
 """
 
+import csv
 import io
+import math
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import pandas as pd
 
@@ -58,6 +60,61 @@ def get_sku_info(sku: str) -> Optional[Dict[str, Any]]:
             "SELECT * FROM sku_catalog WHERE sku = ?", (sku,)
         ).fetchone()
         return dict(row) if row else None
+
+
+def update_sku_stock(
+    sku: str,
+    on_hand_units: Optional[int] = None,
+    lead_time_days: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Updates live warehouse on-hand stock or transit lead time for an existing SKU."""
+    existing = get_sku_info(sku)
+    if not existing:
+        return None
+    new_on_hand = int(on_hand_units) if on_hand_units is not None else int(existing["on_hand_units"])
+    new_lt = int(lead_time_days) if lead_time_days is not None else int(existing["lead_time_days"])
+    if new_on_hand < 0:
+        raise ValueError("on_hand_units cannot be negative.")
+    if new_lt < 1 or new_lt > 180:
+        raise ValueError("lead_time_days must be between 1 and 180.")
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE sku_catalog
+            SET on_hand_units = ?, lead_time_days = ?
+            WHERE sku = ?
+            """,
+            (new_on_hand, new_lt, sku),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO dataset_metadata (key, value) VALUES ('last_updated_utc', ?)",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),),
+        )
+        conn.commit()
+    return get_sku_info(sku)
+
+
+def delete_custom_sku(sku: str) -> bool:
+    """Deletes a user-uploaded custom SKU (source_store_id = 0) and its history."""
+    info = get_sku_info(sku)
+    if not info:
+        return False
+    if int(info.get("source_store_id") or 0) != 0:
+        raise ValueError("Core Rossmann benchmark SKUs cannot be deleted.")
+    with get_connection() as conn:
+        conn.execute("DELETE FROM historical_demand WHERE sku = ?", (sku,))
+        conn.execute("DELETE FROM sku_catalog WHERE sku = ?", (sku,))
+        total_rows = conn.execute("SELECT COUNT(*) FROM historical_demand").fetchone()[0]
+        sku_count = conn.execute("SELECT COUNT(*) FROM sku_catalog").fetchone()[0]
+        conn.execute("INSERT OR REPLACE INTO dataset_metadata (key, value) VALUES ('warehouse_rows', ?)", (str(total_rows),))
+        conn.execute("INSERT OR REPLACE INTO dataset_metadata (key, value) VALUES ('sku_count', ?)", (str(sku_count),))
+        conn.execute(
+            "INSERT OR REPLACE INTO dataset_metadata (key, value) VALUES ('last_updated_utc', ?)",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),),
+        )
+        conn.commit()
+    return True
 
 
 def get_sku_history_df(sku: str) -> pd.DataFrame:
@@ -125,6 +182,26 @@ def get_sample_records(sku: Optional[str] = None, limit: int = 100) -> List[Dict
                 (limit,),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def generate_sample_csv_template(days: int = 120) -> str:
+    """Generates a ready-to-upload realistic daily demand CSV template (120 days)."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["date", "daily_demand", "is_promo", "is_holiday"])
+    start = date(2026, 1, 1)
+    for i in range(days):
+        d = start + timedelta(days=i)
+        dow = d.weekday()
+        is_promo = 1 if (dow < 5 and (d.isocalendar()[1] % 2 == 0)) else 0
+        is_holiday = 1 if (d.month == 1 and d.day == 1) or (d.month == 4 and d.day == 10) else 0
+        seasonal = 1.0 + 0.14 * math.sin(2.0 * math.pi * i / 30.0)
+        weekly = 1.18 if dow in (4, 5) else (0.78 if dow == 6 else 1.0)
+        promo_lift = 1.24 if is_promo else 1.0
+        holiday_lift = 1.32 if is_holiday else 1.0
+        demand = round(145.0 * seasonal * weekly * promo_lift * holiday_lift, 1)
+        writer.writerow([d.isoformat(), demand, is_promo, is_holiday])
+    return buf.getvalue()
 
 
 def ingest_custom_csv(
