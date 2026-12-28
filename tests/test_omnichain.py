@@ -196,6 +196,62 @@ class TestOmniChainAI(unittest.TestCase):
         h = self.client.get("/api/health")
         self.assertTrue(len(h.headers.get("X-Request-ID", "")) >= 8)
 
+    def test_14_real_world_messy_csv_with_zeros_bom_semicolon_dayfirst_and_dupes(self):
+        from datetime import date, timedelta
+
+        lines = ["\ufeffDate;Qty;Promo;Holiday"]
+        start = date(2026, 1, 1)
+        for i in range(95):
+            d = start + timedelta(days=i)
+            if i == 15:
+                continue  # intentional missing calendar date (must be filled with 0)
+            ds = d.strftime("%d/%m/%Y")
+            if i % 10 == 0:
+                val = "0"  # real zero-demand day (must be preserved without exploding MAPE)
+            elif i % 7 == 0:
+                val = f'"{1100 + i}"'
+            else:
+                val = f"{120 + (i % 9) * 15:,}"
+            promo = "Yes" if i % 4 == 0 else "No"
+            lines.append(f"{ds};{val};{promo};No")
+            if i == 20:
+                # Duplicate date row (must aggregate cleanly)
+                lines.append(f"{ds};50;Yes;No")
+        # Negative typo row (must drop cleanly & count in data_quality)
+        lines.append("10/04/2026;-25;No;No")
+
+        payload = ("\n".join(lines)).encode("utf-8")
+        try:
+            up = self.client.post(
+                "/api/upload-csv",
+                files={"file": ("messy_eu_excel.csv", payload, "text/csv")},
+                data={
+                    "sku_code": "SKU-REAL-TEST",
+                    "sku_name": "Messy Real CSV Test",
+                    "category": "Test",
+                    "origin_port": "Bengaluru Hub",
+                    "unit_cost_usd": "10.0",
+                    "unit_price_usd": "18.0",
+                    "lead_time_days": "14",
+                },
+            )
+            self.assertEqual(up.status_code, 200, up.text)
+            body = up.json()
+            dq = body["ingestion"]["data_quality"]
+            self.assertEqual(dq["invalid_rows_dropped"], 1)
+            self.assertEqual(dq["duplicates_aggregated"], 1)
+            self.assertEqual(dq["missing_dates_filled"], 1)
+            self.assertGreaterEqual(dq["zero_demand_days"], 10)
+            # Safe MAPE must NOT explode to 1e16 on zero-demand days!
+            self.assertLess(body["metrics"]["mape"], 200.0)
+            self.assertIn("wape_pct", body["metrics"])
+            self.assertIn("bias_pct", body["metrics"])
+        finally:
+            self.client.delete("/api/skus/SKU-REAL-TEST")
+            model_file = os.path.join(ROOT, "models", "SKU-REAL-TEST.joblib")
+            if os.path.exists(model_file):
+                os.remove(model_file)
+
 
 if __name__ == "__main__":
     unittest.main()

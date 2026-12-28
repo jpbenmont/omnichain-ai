@@ -1,7 +1,9 @@
 """
-OmniChain AI — Parameterized SQLite Analytical Warehouse Layer
-Handles all database queries, provenance metadata, monthly rollups,
-live stock adjustments, sample CSV generation, and custom CSV ingestion.
+OmniChain — Parameterized SQLite Warehouse & Real-World CSV Ingestion Layer
+Handles database queries, WAL concurrency mode, provenance metadata, monthly rollups,
+live stock adjustments, sample CSV generation, and resilient CSV ingestion
+(UTF-8-BOM/Latin-1, auto delimiter, DD/MM/YYYY dates, comma/currency strings,
+yes/no promo flags, zero-demand day preservation, and calendar-gap reporting).
 """
 
 import csv
@@ -24,7 +26,8 @@ def get_connection():
         raise FileNotFoundError(
             f"Warehouse database not found at {DB_PATH}. Run 'python scripts/download_data.py' first."
         )
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
     conn.row_factory = sqlite3.Row
     try:
         yield conn
@@ -204,6 +207,34 @@ def generate_sample_csv_template(days: int = 120) -> str:
     return buf.getvalue()
 
 
+def _decode_csv_bytes(csv_bytes: bytes) -> str:
+    if csv_bytes.startswith(b"\xef\xbb\xbf"):
+        return csv_bytes.decode("utf-8-sig", errors="replace")
+    try:
+        return csv_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return csv_bytes.decode("cp1252", errors="replace")
+
+
+def _parse_bool_flag(series: pd.Series) -> pd.Series:
+    mapped = series.astype(str).str.strip().str.lower().map(
+        {"1": 1, "1.0": 1, "true": 1, "yes": 1, "y": 1, "0": 0, "0.0": 0, "false": 0, "no": 0, "n": 0}
+    )
+    return mapped.fillna(0).astype(int)
+
+
+def _parse_dates_smart(series: pd.Series) -> pd.Series:
+    s = series.astype(str).str.strip()
+    iso_parsed = pd.to_datetime(s, errors="coerce", format="mixed")
+    # If DD/MM/YYYY patterns dominate (e.g. 13/01/2026 fails default US order), compare dayfirst
+    dayfirst_parsed = pd.to_datetime(s, errors="coerce", dayfirst=True, format="mixed")
+    sample_vals = s.head(30).tolist()
+    looks_ddmmyyyy = sum(1 for v in sample_vals if "/" in v and len(v.split("/")[0]) <= 2 and v.split("/")[0].isdigit() and int(v.split("/")[0]) > 12) > 0
+    if looks_ddmmyyyy or dayfirst_parsed.notna().sum() > iso_parsed.notna().sum():
+        return dayfirst_parsed
+    return iso_parsed
+
+
 def ingest_custom_csv(
     csv_bytes: bytes,
     sku_code: str,
@@ -216,47 +247,83 @@ def ingest_custom_csv(
     on_hand_units: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Ingests a user-uploaded CSV containing at least 'date' and 'daily_demand'
-    (or 'sales'/'quantity'/'units') columns into SQLite so ML can train on it live.
+    Ingests messy real-world daily demand CSVs into SQLite with full data-quality diagnostics.
+    Preserves legitimate zero-demand days (stockouts / closed days / intermittent demand),
+    fills missing calendar dates with 0, aggregates duplicate dates, and reports exact counts.
     """
-    text = csv_bytes.decode("utf-8", errors="replace")
-    df = pd.read_csv(io.StringIO(text))
-    df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
+    text = _decode_csv_bytes(csv_bytes)
+    if not text.strip():
+        raise ValueError("Uploaded CSV file is empty.")
 
-    date_col = next((c for c in ["date", "order_date", "ds", "timestamp"] if c in df.columns), None)
+    sample = text[:2048]
+    sep = ","
+    if sample.count(";") > sample.count(","):
+        sep = ";"
+    elif sample.count("\t") > sample.count(","):
+        sep = "\t"
+
+    df = pd.read_csv(io.StringIO(text), sep=sep)
+    rows_received = len(df)
+    df.columns = [c.lstrip("\ufeff").strip().lower().replace(" ", "_") for c in df.columns]
+
+    date_col = next((c for c in ["date", "order_date", "ds", "timestamp", "day"] if c in df.columns), None)
     demand_col = next(
-        (c for c in ["daily_demand", "demand", "units_sold", "quantity", "sales", "y"] if c in df.columns),
+        (c for c in ["daily_demand", "demand", "units_sold", "quantity", "qty", "sales", "units", "y"] if c in df.columns),
         None,
     )
     if not date_col or not demand_col:
         raise ValueError(
-            "CSV must contain a date column ('date' or 'order_date') and a numeric demand column "
-            "('daily_demand', 'demand', 'units_sold', 'quantity', or 'sales')."
+            "CSV must contain a date column ('date', 'order_date', 'ds') and a numeric demand column "
+            "('daily_demand', 'demand', 'units_sold', 'quantity', 'qty', or 'sales')."
         )
 
     clean = pd.DataFrame()
-    clean["date"] = pd.to_datetime(df[date_col], errors="coerce")
-    clean["daily_demand"] = pd.to_numeric(df[demand_col], errors="coerce")
-    clean["is_promo"] = (
-        pd.to_numeric(df["is_promo"], errors="coerce").fillna(0).astype(int)
-        if "is_promo" in df.columns
-        else (pd.to_numeric(df["promo"], errors="coerce").fillna(0).astype(int) if "promo" in df.columns else 0)
+    clean["date"] = _parse_dates_smart(df[date_col]).dt.normalize()
+    raw_demand_str = (
+        df[demand_col]
+        .astype(str)
+        .str.replace(r"[,$€£₹\s]", "", regex=True)
     )
-    clean["is_holiday"] = (
-        pd.to_numeric(df["is_holiday"], errors="coerce").fillna(0).astype(int)
-        if "is_holiday" in df.columns
-        else 0
-    )
+    clean["daily_demand"] = pd.to_numeric(raw_demand_str, errors="coerce")
+    promo_col = next((c for c in ["is_promo", "promo", "promotion"] if c in df.columns), None)
+    hol_col = next((c for c in ["is_holiday", "holiday", "state_holiday"] if c in df.columns), None)
+    clean["is_promo"] = _parse_bool_flag(df[promo_col]) if promo_col else 0
+    clean["is_holiday"] = _parse_bool_flag(df[hol_col]) if hol_col else 0
+
+    before_drop = len(clean)
     clean = clean.dropna(subset=["date", "daily_demand"])
-    clean = clean[clean["daily_demand"] > 0]
+    # Reject negative demand (returns/typos) while PRESERVING real zero-demand days!
+    clean = clean[clean["daily_demand"] >= 0]
+    invalid_dropped = int(before_drop - len(clean))
+
+    if clean.empty:
+        raise ValueError("No valid date/demand rows remained after cleaning.")
+
+    unique_dates_before_agg = len(clean)
     clean = (
         clean.groupby("date", as_index=False)
         .agg({"daily_demand": "sum", "is_promo": "max", "is_holiday": "max"})
         .sort_values("date")
     )
+    duplicates_aggregated = int(unique_dates_before_agg - len(clean))
 
+    # Fill missing calendar days with 0 demand if gaps are modest (<= 4x observed rows)
+    full_range = pd.date_range(clean["date"].min(), clean["date"].max(), freq="D")
+    missing_dates_filled = 0
+    if len(full_range) > len(clean) and len(full_range) <= max(len(clean) * 4, 400):
+        missing_dates_filled = int(len(full_range) - len(clean))
+        clean = (
+            clean.set_index("date")
+            .reindex(full_range, fill_value=0)
+            .rename_axis("date")
+            .reset_index()
+        )
+
+    zero_demand_days = int((clean["daily_demand"] == 0).sum())
     if len(clean) < 60:
-        raise ValueError(f"Need at least 60 valid daily records for time-series ML training (found {len(clean)}).")
+        raise ValueError(f"Need at least 60 daily records for time-series training (found {len(clean)}).")
+    if float(clean["daily_demand"].sum()) <= 0:
+        raise ValueError("Demand column sums to zero across all rows; cannot train a forecaster.")
 
     clean_sku = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in sku_code.strip().upper())
     if not clean_sku:
@@ -327,4 +394,12 @@ def ingest_custom_csv(
         "date_min": clean["date"].min().strftime("%Y-%m-%d"),
         "date_max": clean["date"].max().strftime("%Y-%m-%d"),
         "avg_daily_demand": round(avg_daily, 1),
+        "data_quality": {
+            "delimiter_detected": repr(sep),
+            "rows_received": rows_received,
+            "invalid_rows_dropped": invalid_dropped,
+            "duplicates_aggregated": duplicates_aggregated,
+            "missing_dates_filled": missing_dates_filled,
+            "zero_demand_days": zero_demand_days,
+        },
     }

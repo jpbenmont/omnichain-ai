@@ -127,8 +127,14 @@ class DemandForecaster:
         denom = float(np.sum(np.abs(y_t)))
         wape = float((np.sum(np.abs(y_t - y_p)) / denom) * 100.0) if denom > 0 else 0.0
         bias = float((np.sum(y_p - y_t) / float(np.sum(y_t))) * 100.0) if np.sum(y_t) != 0 else 0.0
-        mape = float(mean_absolute_percentage_error(y_t, y_p) * 100.0)
-        r2 = float(r2_score(y_t, y_p))
+        # Safe MAPE over strictly positive actuals (avoids 1e16 explosion on zero-demand days)
+        pos_mask = y_t > 0
+        mape = (
+            float(np.mean(np.abs((y_t[pos_mask] - y_p[pos_mask]) / y_t[pos_mask])) * 100.0)
+            if np.any(pos_mask)
+            else 0.0
+        )
+        r2 = float(r2_score(y_t, y_p)) if len(y_t) >= 2 and np.std(y_t) > 0 else 0.0
         return {
             "mae": round(mae, 2),
             "rmse": round(rmse, 2),
@@ -195,7 +201,7 @@ class DemandForecaster:
                 random_state=42,
             )
             m.fit(X[tr_idx], y[tr_idx])
-            preds = np.clip(m.predict(X[va_idx]), 1.0, None)
+            preds = np.clip(m.predict(X[va_idx]), 0.0, None)
             stats = self._eval_model(y[va_idx], preds)
             fold_wapes.append(stats["wape_pct"])
             fold_maes.append(stats["mae"])
@@ -235,7 +241,7 @@ class DemandForecaster:
             random_state=42,
         )
         gbr.fit(X_train, y_train)
-        gbr_preds = np.clip(gbr.predict(X_test), 1.0, None)
+        gbr_preds = np.clip(gbr.predict(X_test), 0.0, None)
         gbr_eval = self._eval_model(y_test, gbr_preds)
 
         # 2. True Probabilistic Quantile GBR (P05 & P95) + Conformal Calibration on calibration tail
@@ -283,13 +289,13 @@ class DemandForecaster:
         # 4. Comparator Models: Random Forest, Ridge Linear AR, Seasonal Naive (Lag-7)
         rf = RandomForestRegressor(n_estimators=100, max_depth=10, min_samples_leaf=4, random_state=42, n_jobs=-1)
         rf.fit(X_train, y_train)
-        rf_eval = self._eval_model(y_test, np.clip(rf.predict(X_test), 1.0, None))
+        rf_eval = self._eval_model(y_test, np.clip(rf.predict(X_test), 0.0, None))
 
         ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
         ridge.fit(X_train, y_train)
-        ridge_eval = self._eval_model(y_test, np.clip(ridge.predict(X_test), 1.0, None))
+        ridge_eval = self._eval_model(y_test, np.clip(ridge.predict(X_test), 0.0, None))
 
-        naive_eval = self._eval_model(y_test, np.clip(test_df["lag_7"].values, 1.0, None))
+        naive_eval = self._eval_model(y_test, np.clip(test_df["lag_7"].values, 0.0, None))
         skill_vs_naive = round(
             ((naive_eval["wape_pct"] - gbr_eval["wape_pct"]) / max(naive_eval["wape_pct"], 0.01)) * 100.0, 1
         )

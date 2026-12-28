@@ -20,7 +20,7 @@ A local/demo demand forecasting and inventory planning web app built with **Pyth
 | **Anomaly Flagging** | Unsupervised `IsolationForest` on rolling demand deviations (`pct_dev_30`, `pct_dev_7`, `rolling_std_7`). |
 | **Inventory & Budget Solver** (`engine/inventory_optimizer.py`) | Safety Stock (`Z · σ · √L`), Reorder Point, EOQ, ABC-XYZ grouping, live SQLite stock updates (`PATCH /api/skus/{sku}`), and a discretized 0/1 Dynamic Programming knapsack allocator (`$500` steps) under a hard budget cap. |
 | **Query Assistant** (`engine/ai_copilot.py`) | Deterministic keyword routing over live SQLite telemetry; optionally calls Gemini 2.5 Flash if `GEMINI_API_KEY` is configured. |
-| **API Hardening & QA** | `.csv`-only upload validation, 5 MB cap (`413`), configurable CORS (`ALLOWED_ORIGINS`), `X-Request-ID` logging, non-root `Dockerfile`, `unittest` suite, and GitHub Actions CI. |
+| **API Hardening & QA** | `.csv`-only upload validation, 5 MB cap (`413`), BOM/Latin-1/delimiter/DD-MM-YYYY parsing, zero-demand day preservation with gap/dupe `data_quality` reporting, safe MAPE (skips zero actuals), SQLite WAL mode, configurable CORS, `X-Request-ID` logging, non-root `Dockerfile`, `unittest` suite, and GitHub Actions CI. |
 
 ---
 
