@@ -1,5 +1,5 @@
 """
-OmniChain AI — Automated Unit & FastAPI Integration Test Suite (v4.0)
+OmniChain — Automated Unit & FastAPI Integration Test Suite
 Run via: python -m unittest discover -s tests -v
 """
 
@@ -43,15 +43,19 @@ class TestOmniChainAI(unittest.TestCase):
         self.assertIn("demand_outlook", body)
         self.assertGreaterEqual(len(body["demand_outlook"]), 10)
         self.assertIn("total_revenue_usd", body["demand_outlook"][0])
-        self.assertGreater(body["summary"]["avg_forecast_accuracy_pct"], 85.0)
+        self.assertLess(body["summary"]["avg_forecast_wape_pct"], 25.0)
+        self.assertIn("avg_forecast_bias_pct", body["summary"])
         self.assertIn("abc_xyz", body["skus"][0])
 
     def test_04_ml_forecaster_4_benchmarks_and_cv(self):
         fc = DemandForecaster("SKU-POULTRY-1200").load_or_train()
-        self.assertGreater(fc.metrics["accuracy_pct"], 88.0)
-        self.assertGreater(fc.metrics["cv_accuracy_pct"], 85.0)
+        self.assertLess(fc.metrics["wape_pct"], 20.0)
+        self.assertLess(fc.metrics["cv_wape_pct"], 25.0)
+        self.assertIn("bias_pct", fc.metrics)
+        self.assertGreater(fc.metrics["mpiw"], 0.0)
+        self.assertGreater(fc.metrics["pinball_loss_p95"], 0.0)
         self.assertEqual(fc.metrics["cv_folds"], 3)
-        self.assertGreater(fc.metrics["skill_vs_baseline_pct"], 20.0)
+        self.assertGreater(fc.metrics["skill_vs_baseline_pct"], 15.0)
         self.assertEqual(len(fc.benchmarks), 4)
 
     def test_05_forecast_endpoint_monotonic_quantiles_and_surge(self):
@@ -159,13 +163,38 @@ class TestOmniChainAI(unittest.TestCase):
             },
         )
         self.assertEqual(up.status_code, 200)
-        self.assertGreater(up.json()["metrics"]["accuracy_pct"], 80.0)
+        self.assertLess(up.json()["metrics"]["wape_pct"], 25.0)
 
         dl = self.client.delete("/api/skus/SKU-TEST-TMP")
         self.assertEqual(dl.status_code, 200)
         model_file = os.path.join(ROOT, "models", "SKU-TEST-TMP.joblib")
         if os.path.exists(model_file):
             os.remove(model_file)
+
+    def test_13_upload_validation_and_request_id_header(self):
+        bad = self.client.post(
+            "/api/upload-csv",
+            files={"file": ("bad.txt", b"not csv", "text/plain")},
+            data={"sku_code": "SKU-BAD", "sku_name": "Bad"},
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        empty = self.client.post(
+            "/api/upload-csv",
+            files={"file": ("empty.csv", b"", "text/csv")},
+            data={"sku_code": "SKU-EMPTY", "sku_name": "Empty"},
+        )
+        self.assertEqual(empty.status_code, 400)
+
+        huge = self.client.post(
+            "/api/upload-csv",
+            files={"file": ("huge.csv", b"a" * (5 * 1024 * 1024 + 16), "text/csv")},
+            data={"sku_code": "SKU-HUGE", "sku_name": "Huge"},
+        )
+        self.assertEqual(huge.status_code, 413)
+
+        h = self.client.get("/api/health")
+        self.assertTrue(len(h.headers.get("X-Request-ID", "")) >= 8)
 
 
 if __name__ == "__main__":

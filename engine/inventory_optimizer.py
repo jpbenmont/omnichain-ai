@@ -1,8 +1,9 @@
 """
-OmniChain AI — S&OP Inventory Optimizer, ABC-XYZ Segmenter & Exact Knapsack Capital Allocator
-Computes Safety Stock, Reorder Points (ROP), Economic Order Quantity (EOQ),
-Days of Supply (DOS), ABC-XYZ classification, exact Dynamic Programming CFO budget allocation,
-and SAP S/4HANA BAPI_PO_CREATE1 Purchase Order payloads.
+OmniChain — Inventory Policy, ABC-XYZ Segmentation & 0/1 Knapsack Budget Allocator
+Computes Safety Stock, Reorder Points (ROP), EOQ, Days of Supply, ABC-XYZ classes,
+discretized 0/1 Dynamic Programming budget allocation, and ERP-format JSON/CSV exports.
+
+Note: Sample SKUs map public Rossmann retail store time series to illustrative supply-chain items.
 """
 
 import csv
@@ -54,7 +55,8 @@ class InventoryOptimizer:
         total_containers_needed = 0
         total_next_30d_units = 0
         total_next_30d_revenue_usd = 0.0
-        accuracies: List[float] = []
+        wapes: List[float] = []
+        biases: List[float] = []
 
         for item in catalog:
             sku = item["sku"]
@@ -126,9 +128,11 @@ class InventoryOptimizer:
                 xyz_class = "Z"
 
             forecaster = DemandForecaster(sku).load_or_train()
-            model_acc = float(forecaster.metrics.get("accuracy_pct", 90.0))
-            model_mape = float(forecaster.metrics.get("mape", 10.0))
-            accuracies.append(model_acc)
+            model_wape = float(forecaster.metrics.get("wape_pct", 0.0))
+            model_bias = float(forecaster.metrics.get("bias_pct", 0.0))
+            model_mape = float(forecaster.metrics.get("mape", 0.0))
+            wapes.append(model_wape)
+            biases.append(model_bias)
 
             sparkline = [round(float(v), 1) for v in df["daily_demand"].tail(14).values]
 
@@ -170,7 +174,8 @@ class InventoryOptimizer:
                     "working_capital_tied_usd": working_capital_tied,
                     "order_value_usd": order_value_usd,
                     "sales_at_risk_usd": sales_at_risk,
-                    "model_accuracy_pct": model_acc,
+                    "model_wape_pct": model_wape,
+                    "model_bias_pct": model_bias,
                     "model_mape": model_mape,
                     "status": status,
                     "sparkline_14d": sparkline,
@@ -194,7 +199,8 @@ class InventoryOptimizer:
         critical_count = sum(1 for s in skus_out if s["status"] == "Critical")
         watch_count = sum(1 for s in skus_out if s["status"] == "Watch")
         healthy_count = sum(1 for s in skus_out if s["status"] == "Healthy")
-        avg_accuracy = round(float(np.mean(accuracies)), 1) if accuracies else 0.0
+        avg_wape = round(float(np.mean(wapes)), 2) if wapes else 0.0
+        avg_bias = round(float(np.mean(biases)), 2) if biases else 0.0
         in_stock_rate = round(((len(skus_out) - critical_count) / max(len(skus_out), 1)) * 100.0, 1)
 
         return {
@@ -209,7 +215,8 @@ class InventoryOptimizer:
                 "critical_skus": critical_count,
                 "watch_skus": watch_count,
                 "healthy_skus": healthy_count,
-                "avg_forecast_accuracy_pct": avg_accuracy,
+                "avg_forecast_wape_pct": avg_wape,
+                "avg_forecast_bias_pct": avg_bias,
                 "in_stock_rate_pct": in_stock_rate,
                 "next_30d_units_needed": total_next_30d_units,
                 "next_30d_revenue_usd": round(total_next_30d_revenue_usd, 2),
@@ -327,6 +334,7 @@ class InventoryOptimizer:
 
         return {
             "BAPI_NAME": "BAPI_PO_CREATE1",
+            "INTEGRATION_NOTE": "Schema-compatible JSON payload only; no live SAP RFC/OData connection.",
             "GENERATED_AT_UTC": now_iso,
             "SCENARIO_PARAMETERS": inv["scenario"],
             "PO_HEADER": {
@@ -352,7 +360,8 @@ class InventoryOptimizer:
                     "SAFETY_STOCK_UNITS": s["safety_stock"],
                     "REORDER_POINT_UNITS": s["reorder_point"],
                     "EFFECTIVE_LEAD_TIME_DAYS": s["effective_lead_time_days"],
-                    "MODEL_ACCURACY_PCT": s["model_accuracy_pct"],
+                    "MODEL_WAPE_PCT": s["model_wape_pct"],
+                    "MODEL_BIAS_PCT": s["model_bias_pct"],
                 }
                 for idx, s in enumerate(items_to_order, start=1)
             ],
@@ -388,7 +397,8 @@ class InventoryOptimizer:
                 "Order Value (USD)",
                 "Sales At Risk (USD)",
                 "Gross Margin (%)",
-                "ML Accuracy (%)",
+                "Forecast WAPE (%)",
+                "Forecast Bias (%)",
             ]
         )
         for s in inv["skus"]:
@@ -412,7 +422,8 @@ class InventoryOptimizer:
                     s["order_value_usd"],
                     s["sales_at_risk_usd"],
                     s["gross_margin_pct"],
-                    s["model_accuracy_pct"],
+                    s["model_wape_pct"],
+                    s["model_bias_pct"],
                 ]
             )
         return buf.getvalue()

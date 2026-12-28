@@ -1,19 +1,35 @@
 """
-OmniChain AI — Production FastAPI Server (v4.0)
-Serves Conformal Quantile ML Time-Series Forecasting, ABC-XYZ S&OP Inventory Optimization,
-Exact DP Knapsack Budget Allocation, Live CSV Ingestion, SAP S/4HANA BAPI Exports,
-and the Operational Control Tower UI.
+OmniChain — Demand Forecasting & Inventory Planning API
+Serves WAPE/Bias/Quantile GBR time-series forecasting (trained on public Rossmann
+retail data mapped to illustrative SKUs), Isolation Forest anomaly flagging,
+ABC-XYZ inventory policies, 0/1 DP Knapsack budget allocation, CSV upload,
+and ERP-format JSON/CSV exports (no live SAP connection).
 """
 
 from contextlib import asynccontextmanager
+import logging
 import os
+import time
+import uuid
 from typing import Optional
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("omnichain")
+
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_MB", "5")) * 1024 * 1024
+DEFAULT_ORIGINS = "http://127.0.0.1:8000,http://localhost:8000"
+ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()
+]
 
 from engine.database import (
     DB_PATH,
@@ -47,19 +63,35 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="OmniChain AI — Demand Forecasting & S&OP Planning Engine",
-    description="Probabilistic Quantile ML Demand Forecaster, Isolation Forest Anomaly Detector, and Cold-Chain S&OP Platform.",
-    version="4.0.0",
+    title="OmniChain — Demand Forecasting & Inventory Planning API",
+    description=(
+        "Time-series forecasting (Quantile GBR + conformal intervals), WAPE/Bias/Pinball/PICP/MPIW evaluation, "
+        "Isolation Forest anomaly flags, and 0/1 DP Knapsack budget allocation. "
+        "Demo SKUs map public Rossmann retail store series to illustrative items."
+    ),
+    version="1.0.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:8]
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 1)
+    response.headers["X-Request-ID"] = request_id
+    if request.url.path.startswith("/api/"):
+        logger.info("%s %s -> %s (%.1fms) [rid=%s]", request.method, request.url.path, response.status_code, elapsed_ms, request_id)
+    return response
 
 optimizer = InventoryOptimizer(default_service_level=0.95)
 copilot = SOPCopilot()
@@ -87,8 +119,8 @@ def health_check():
     meta = get_metadata()
     return {
         "status": "healthy",
-        "service": "OmniChain AI",
-        "version": "4.0.0",
+        "service": "OmniChain",
+        "version": "1.0.0",
         "sku_count": len(skus),
         "skus": skus,
         "dataset_source": meta.get("source_name", "SQLite Warehouse"),
@@ -274,7 +306,17 @@ async def upload_custom_csv(
     lead_time_days: int = Form(30),
 ):
     try:
+        safe_name = os.path.basename(file.filename or "")
+        if os.path.splitext(safe_name)[1].lower() != ".csv":
+            raise HTTPException(status_code=400, detail="Only .csv files are supported.")
         raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
+        if len(raw_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"CSV exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+            )
         ingested = ingest_custom_csv(
             csv_bytes=raw_bytes,
             sku_code=sku_code,
@@ -294,8 +336,11 @@ async def upload_custom_csv(
         }
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to ingest/train uploaded CSV '%s'", file.filename)
+        raise HTTPException(status_code=500, detail="Failed to ingest or train uploaded CSV.")
 
 
 @app.get("/api/export-sap")
@@ -345,11 +390,7 @@ def serve_root():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
-    host = os.getenv("HOST", "0.0.0.0" if os.getenv("RENDER") else "127.0.0.1")
-    is_render = bool(os.getenv("RENDER"))
-    print("=" * 64)
-    print(f"  OmniChain AI v4.0 — Demand Forecasting & S&OP Planning Engine")
-    print(f"  Dashboard: http://{host}:{port}")
-    print(f"  API Docs : http://{host}:{port}/docs")
-    print("=" * 64)
-    uvicorn.run("app:app", host=host, port=port, reload=not is_render)
+    host = os.getenv("HOST", "127.0.0.1")
+    reload_flag = os.getenv("UVICORN_RELOAD", "false").lower() == "true"
+    logger.info("Starting OmniChain API v1.0.0 on http://%s:%s (docs: /docs)", host, port)
+    uvicorn.run("app:app", host=host, port=port, reload=reload_flag)

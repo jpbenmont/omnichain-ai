@@ -1,11 +1,14 @@
 """
-OmniChain AI — Probabilistic Time-Series ML & Anomaly Detection Engine (v4.0)
+OmniChain — Time-Series Demand Forecasting & Anomaly Detection Engine
 Implements:
-  1. Chronological 80/20 holdout + 3-fold Walk-Forward Time-Series Cross-Validation (zero data leakage)
-  2. Gradient Boosting Point Model + True Quantile GBR (P05 / P95) with Conformal Residual Calibration
-  3. 4-Model Benchmark Suite: Quantile GBR vs Random Forest vs Ridge Linear AR vs Seasonal Naive (Lag-7)
-  4. Unsupervised Isolation Forest demand shock & anomaly detection with chart overlay markers
-  5. Thread-safe in-memory model cache + automatic scikit-learn version guard (zero stale-pickle crashes)
+  1. Chronological 80/20 holdout + 3-fold expanding-window TimeSeriesSplit CV
+  2. Gradient Boosting Regressor point forecast + P05/P95 Quantile GBR with conformal adjustment
+  3. Proper forecasting metrics: WAPE, MAE, RMSE, MAPE, Bias, Pinball Loss (P05/P95), PICP & MPIW
+  4. 4-model benchmark: Quantile GBR vs Random Forest vs Ridge AR vs Seasonal Naive (Lag-7)
+  5. Unsupervised Isolation Forest anomaly detector on rolling demand deviations
+  6. In-memory model cache with scikit-learn version guard
+
+Note: Future horizon promo/holiday flags use simple calendar/rate heuristics, not known future schedules.
 """
 
 import os
@@ -37,7 +40,7 @@ from engine.database import get_all_skus, get_sku_history_df
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 os.makedirs(MODELS_DIR, exist_ok=True)
 
-ARTIFACT_VERSION = 4
+ARTIFACT_VERSION = 5
 
 FEATURE_COLS = [
     "dow",
@@ -110,18 +113,29 @@ class DemandForecaster:
         return data.dropna().reset_index(drop=True)
 
     @staticmethod
+    def _pinball_loss(y_true: np.ndarray, y_pred: np.ndarray, alpha: float) -> float:
+        diff = y_true - y_pred
+        loss = np.where(diff >= 0.0, alpha * diff, (alpha - 1.0) * diff)
+        return float(np.mean(loss))
+
+    @staticmethod
     def _eval_model(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
-        mae = float(mean_absolute_error(y_true, y_pred))
-        rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
-        mape = float(mean_absolute_percentage_error(y_true, y_pred) * 100.0)
-        r2 = float(r2_score(y_true, y_pred))
-        accuracy = max(0.0, 100.0 - mape)
+        y_t = np.asarray(y_true, dtype=float)
+        y_p = np.asarray(y_pred, dtype=float)
+        mae = float(mean_absolute_error(y_t, y_p))
+        rmse = float(np.sqrt(mean_squared_error(y_t, y_p)))
+        denom = float(np.sum(np.abs(y_t)))
+        wape = float((np.sum(np.abs(y_t - y_p)) / denom) * 100.0) if denom > 0 else 0.0
+        bias = float((np.sum(y_p - y_t) / float(np.sum(y_t))) * 100.0) if np.sum(y_t) != 0 else 0.0
+        mape = float(mean_absolute_percentage_error(y_t, y_p) * 100.0)
+        r2 = float(r2_score(y_t, y_p))
         return {
             "mae": round(mae, 2),
             "rmse": round(rmse, 2),
+            "wape_pct": round(wape, 2),
+            "bias_pct": round(bias, 2),
             "mape": round(mape, 2),
             "r2": round(r2, 3),
-            "accuracy_pct": round(accuracy, 1),
         }
 
     def _detect_anomalies(self, featured_df: pd.DataFrame) -> List[Dict[str, Any]]:
@@ -166,11 +180,11 @@ class DemandForecaster:
         return results
 
     def _walk_forward_cv(self, X: np.ndarray, y: np.ndarray) -> Dict[str, float]:
-        """Runs 3-fold expanding-window TimeSeriesSplit CV to guard against lucky splits."""
+        """Runs 3-fold expanding-window TimeSeriesSplit CV using WAPE, MAE, MAPE, and Bias."""
         if len(X) < 120:
-            return {"cv_folds": 0, "cv_mape": 0.0, "cv_accuracy_pct": 0.0}
+            return {"cv_folds": 0, "cv_wape_pct": 0.0, "cv_mae": 0.0, "cv_bias_pct": 0.0, "cv_mape": 0.0}
         tscv = TimeSeriesSplit(n_splits=3)
-        fold_mapes = []
+        fold_wapes, fold_maes, fold_biases, fold_mapes = [], [], [], []
         for tr_idx, va_idx in tscv.split(X):
             m = GradientBoostingRegressor(
                 n_estimators=110,
@@ -182,12 +196,17 @@ class DemandForecaster:
             )
             m.fit(X[tr_idx], y[tr_idx])
             preds = np.clip(m.predict(X[va_idx]), 1.0, None)
-            fold_mapes.append(float(mean_absolute_percentage_error(y[va_idx], preds) * 100.0))
-        mean_mape = round(float(np.mean(fold_mapes)), 2)
+            stats = self._eval_model(y[va_idx], preds)
+            fold_wapes.append(stats["wape_pct"])
+            fold_maes.append(stats["mae"])
+            fold_biases.append(stats["bias_pct"])
+            fold_mapes.append(stats["mape"])
         return {
             "cv_folds": 3,
-            "cv_mape": mean_mape,
-            "cv_accuracy_pct": round(max(0.0, 100.0 - mean_mape), 1),
+            "cv_wape_pct": round(float(np.mean(fold_wapes)), 2),
+            "cv_mae": round(float(np.mean(fold_maes)), 2),
+            "cv_bias_pct": round(float(np.mean(fold_biases)), 2),
+            "cv_mape": round(float(np.mean(fold_mapes)), 2),
         }
 
     def train(self) -> Dict[str, Any]:
@@ -254,6 +273,9 @@ class DemandForecaster:
         test_p05 = np.minimum(raw_p05, gbr_preds)
         test_p95 = np.maximum(raw_p95, gbr_preds)
         empirical_coverage = round(float(np.mean((y_test >= test_p05) & (y_test <= test_p95)) * 100.0), 1)
+        mpiw = round(float(np.mean(test_p95 - test_p05)), 2)
+        pinball_p05 = round(self._pinball_loss(y_test, test_p05, 0.05), 2)
+        pinball_p95 = round(self._pinball_loss(y_test, test_p95, 0.95), 2)
 
         # 3. Walk-Forward Expanding-Window CV
         cv_stats = self._walk_forward_cv(featured[FEATURE_COLS].values.astype(float), featured["daily_demand"].values.astype(float))
@@ -269,7 +291,7 @@ class DemandForecaster:
 
         naive_eval = self._eval_model(y_test, np.clip(test_df["lag_7"].values, 1.0, None))
         skill_vs_naive = round(
-            ((naive_eval["mape"] - gbr_eval["mape"]) / max(naive_eval["mape"], 0.01)) * 100.0, 1
+            ((naive_eval["wape_pct"] - gbr_eval["wape_pct"]) / max(naive_eval["wape_pct"], 0.01)) * 100.0, 1
         )
 
         # 5. Unsupervised Isolation Forest Anomaly Detection
@@ -285,6 +307,9 @@ class DemandForecaster:
             "residual_std": round(float(np.std(y_test - gbr_preds)), 2),
             "conformal_margin": round(self.conformal_q, 2),
             "quantile_coverage_pct": empirical_coverage,
+            "mpiw": mpiw,
+            "pinball_loss_p05": pinball_p05,
+            "pinball_loss_p95": pinball_p95,
             "anomalies_detected": len(self.anomalies),
             "skill_vs_baseline_pct": skill_vs_naive,
             "train_samples": int(len(X_train)),
@@ -294,7 +319,7 @@ class DemandForecaster:
         }
 
         self.benchmarks = [
-            {"model": "Conformal Quantile GBR (Production)", **gbr_eval, "is_primary": True},
+            {"model": "Conformal Quantile GBR (Selected)", **gbr_eval, "is_primary": True},
             {"model": "Random Forest Regressor", **rf_eval, "is_primary": False},
             {"model": "Ridge Linear Autoregression", **ridge_eval, "is_primary": False},
             {"model": "Seasonal Naive (Lag-7 Baseline)", **naive_eval, "is_primary": False},
@@ -499,7 +524,7 @@ if __name__ == "__main__":
     summary = train_all_models(force=True)
     for sku, m in summary.items():
         print(
-            f"[TRAINED] {sku:18s} | Holdout Acc: {m['accuracy_pct']:5.1f}% | "
-            f"3-Fold CV: {m['cv_accuracy_pct']:5.1f}% | "
-            f"P05-P95 Cov: {m['quantile_coverage_pct']:4.1f}% | Anomalies: {m['anomalies_detected']}"
+            f"[TRAINED] {sku:18s} | Holdout WAPE: {m['wape_pct']:5.2f}% | "
+            f"Bias: {m['bias_pct']:+5.2f}% | 3-Fold CV WAPE: {m['cv_wape_pct']:5.2f}% | "
+            f"PICP: {m['quantile_coverage_pct']:4.1f}% (MPIW: {m['mpiw']}) | Anomalies: {m['anomalies_detected']}"
         )

@@ -1,4 +1,4 @@
-/* OmniChain AI v4.0 — Control Tower Client Controller */
+/* OmniChain — Demand Forecasting & Inventory Planning Client Controller */
 
 const state = {
   view: "overview",
@@ -41,7 +41,7 @@ const VIEW_META = {
   forecast: ["Demand & ML Lab", "Conformal Quantile GBR, 3-Fold CV & Isolation Forest Anomalies"],
   inventory: ["S&OP & Budget", "Dynamic ROP Stress-Test, Live Stock Control & Exact DP Knapsack"],
   data: ["Data Warehouse", "SQLite Rossmann Time-Series & Custom CSV Model Training"],
-  sap: ["SAP S/4HANA PO", "Synchronized BAPI_PO_CREATE1 Purchase Order Export"],
+  sap: ["ERP PO Export", "Schema-compatible BAPI_PO_CREATE1 JSON Export (No Live SAP)"],
 };
 
 function switchView(viewName) {
@@ -139,7 +139,7 @@ async function loadOverview() {
   // 4 KPI Cards
   document.getElementById("kpiDemand30d").textContent = fmtNum(s.next_30d_units_needed);
   document.getElementById("kpiRev30d").textContent = `Est. ${fmtUsd(s.next_30d_revenue_usd)} rev`;
-  document.getElementById("kpiAccFooter").textContent = `${s.avg_forecast_accuracy_pct}% acc.`;
+  document.getElementById("kpiAccFooter").textContent = `${s.avg_forecast_wape_pct}% WAPE`;
 
   document.getElementById("kpiContainers").textContent = fmtNum(s.total_containers_to_order);
   document.getElementById("kpiOrderVal").textContent = `${fmtUsd(s.total_order_value_usd)} PO`;
@@ -155,7 +155,7 @@ async function loadOverview() {
   document.getElementById("spark1").innerHTML = buildSparkline(data.skus[0]?.sparkline_14d || [], "#0f4c81", "line");
   document.getElementById("spark2").innerHTML = buildSparkline(data.skus.map((k) => Math.max(0.5, k.recommended_containers)), "#334155", "bar");
   document.getElementById("spark3").innerHTML = buildSparkline(data.skus.map((k) => k.sales_at_risk_usd || 1), "#b91c1c", "bar");
-  document.getElementById("spark4").innerHTML = buildSparkline(data.skus.map((k) => k.model_accuracy_pct), "#047857", "bar");
+  document.getElementById("spark4").innerHTML = buildSparkline(data.skus.map((k) => k.model_wape_pct), "#047857", "bar");
 
   renderOverviewOutlookChart(data.demand_outlook);
   renderAbcMatrix(data.skus);
@@ -233,7 +233,7 @@ function renderAbcMatrix(skus) {
           </div>
           <div style="text-align:right;">
             <span class="badge ${cls}">${escHtml(s.status)}</span>
-            <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${s.model_accuracy_pct}% acc</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:4px;">${s.model_wape_pct}% WAPE</div>
           </div>
         </div>`;
     })
@@ -289,13 +289,13 @@ async function loadForecastView() {
   const data = await res.json();
   const m = data.metrics;
 
-  document.getElementById("fcAcc").textContent = `${m.accuracy_pct}%`;
-  document.getElementById("fcMape").textContent = `MAPE ${m.mape}% · MAE ${m.mae}`;
-  document.getElementById("fcCvAcc").textContent = m.cv_accuracy_pct ? `${m.cv_accuracy_pct}%` : "N/A";
-  document.getElementById("fcCvMape").textContent = m.cv_folds ? `${m.cv_folds}-fold expanding CV · MAPE ${m.cv_mape}%` : "Short series (<120d)";
+  document.getElementById("fcAcc").textContent = `${m.wape_pct}%`;
+  document.getElementById("fcMape").textContent = `Bias ${m.bias_pct >= 0 ? "+" : ""}${m.bias_pct}% · MAPE ${m.mape}% · MAE ${m.mae}`;
+  document.getElementById("fcCvAcc").textContent = m.cv_folds ? `${m.cv_wape_pct}%` : "N/A";
+  document.getElementById("fcCvMape").textContent = m.cv_folds ? `${m.cv_folds}-fold expanding CV · Bias ${m.cv_bias_pct >= 0 ? "+" : ""}${m.cv_bias_pct}%` : "Short series (<120d)";
   document.getElementById("fcSkill").textContent = `${m.skill_vs_baseline_pct >= 0 ? "+" : ""}${m.skill_vs_baseline_pct}%`;
   document.getElementById("fcCoverage").textContent = `${m.quantile_coverage_pct}%`;
-  document.getElementById("fcTotalUnits").textContent = `Projected: ${fmtNum(data.total_predicted_units)} units`;
+  document.getElementById("fcTotalUnits").textContent = `MPIW ${m.mpiw} · Pinball95 ${m.pinball_loss_p95}`;
   document.getElementById("fcAvgDaily").textContent = `Avg ${data.avg_daily_demand} / day`;
   document.getElementById("fcRmse").textContent = `RMSE ${m.rmse} · ${m.test_samples}d holdout`;
   document.getElementById("fcChartTitle").textContent = `${data.sku_info?.sku_name || sku} — ${horizon}-Day Conformal Forecast`;
@@ -362,8 +362,8 @@ async function loadForecastView() {
       (b) => `
       <tr style="${b.is_primary ? "background:#eff6ff;font-weight:600;" : ""}">
         <td>${escHtml(b.model)}</td>
-        <td class="num mono">${b.accuracy_pct}%</td>
-        <td class="num mono">${b.mape}%</td>
+        <td class="num mono">${b.wape_pct}%</td>
+        <td class="num mono">${b.bias_pct >= 0 ? "+" : ""}${b.bias_pct}%</td>
         <td class="num mono">${b.rmse}</td>
         <td class="num mono">${b.r2}</td>
       </tr>`
@@ -576,7 +576,7 @@ async function deleteCustomSku(sku) {
   }
 }
 
-/* ==================== VIEW 5: SAP S/4HANA EXPORT ==================== */
+/* ==================== VIEW 5: ERP JSON EXPORT ==================== */
 async function loadSapView() {
   const { surge, delay, service_level } = state.scenario;
   const res = await fetch(`/api/export-sap?surge=${surge}&delay=${delay}&service_level=${service_level}`);
@@ -655,7 +655,7 @@ document.getElementById("btnRetrainModel").addEventListener("click", async () =>
       body: JSON.stringify({ sku: state.activeSku }),
     });
     const out = await res.json();
-    showToast(`Retrained ${out.sku} — Accuracy ${out.metrics.accuracy_pct}% (CV ${out.metrics.cv_accuracy_pct}%)`);
+    showToast(`Retrained ${out.sku} — WAPE ${out.metrics.wape_pct}% (CV ${out.metrics.cv_wape_pct}%)`);
     await loadForecastView();
   } finally {
     btn.disabled = false;
@@ -739,7 +739,7 @@ document.getElementById("csvUploadForm").addEventListener("submit", async (e) =>
     const res = await fetch("/api/upload-csv", { method: "POST", body: fd });
     const out = await res.json();
     if (!res.ok) throw new Error(out.detail || "Upload failed");
-    showToast(`Ingested ${out.ingestion.rows_ingested} rows for ${out.ingestion.sku} (${out.metrics.accuracy_pct}% acc)`);
+    showToast(`Ingested ${out.ingestion.rows_ingested} rows for ${out.ingestion.sku} (${out.metrics.wape_pct}% WAPE)`);
     e.target.reset();
     document.getElementById("csvFileLabel").textContent = "Drop a .csv file here or click to browse";
     await loadOverview();

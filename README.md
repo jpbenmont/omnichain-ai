@@ -1,65 +1,82 @@
-# OmniChain AI — Probabilistic Demand Forecasting & S&OP Control Tower
+# OmniChain — Demand Forecasting & Inventory Planning App
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
+[![CI](https://github.com/jpbenmont/omnichain-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/jpbenmont/omnichain-ai/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-Conformal%20GBR-0F4C81?style=flat-square&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
-[![Tests](https://img.shields.io/badge/Tests-12%2F12%20Passing-047857?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F172A?style=flat-square)](LICENSE)
 
-An enterprise demand forecasting, anomaly detection, and Sales & Operations Planning (S&OP) control tower built with **Python, Scikit-Learn, FastAPI, SQLite, and Chart.js**. Designed for FMCG distributors and maritime cold-chain importers managing 30–45 day ocean transit corridors.
+A local/demo demand forecasting and inventory planning web app built with **Python, scikit-learn, FastAPI, SQLite, and Chart.js**. Uses the public **Rossmann retail store dataset** (sampled into SQLite) to demonstrate time-series feature engineering, quantile prediction intervals, anomaly flagging, reorder-point sizing, and budget-constrained allocation.
+
+> **Data Provenance Note:** The 6 default SKUs map public German retail store sales (`rossmann_train.csv`) onto illustrative supply-chain SKUs with synthetic lead times, unit costs, and port corridors so inventory formulas can be demonstrated end-to-end.
 
 ---
 
-## System Architecture
+## What It Actually Does
+
+| Module | Real Implementation |
+| :--- | :--- |
+| **Forecasting Pipeline** (`engine/forecaster.py`) | Chronological 80/20 split + 3-fold expanding-window `TimeSeriesSplit` CV using calendar cyclical encodings, lags (`1, 2, 7, 14, 30`), and shifted rolling stats. Trains `GradientBoostingRegressor` (point + `P05`/`P95` quantile models with conformal residual adjustment) compared against Random Forest, Ridge AR, and Lag-7 Seasonal Naive. |
+| **Proper Evaluation Metrics** | Reports **WAPE** (`Σ\|A−F\| / ΣA`), **Forecast Bias** (`Σ(F−A) / ΣA`), **MAE**, **RMSE**, **MAPE** (diagnostic only), **R²**, **Pinball Loss** (`P05`/`P95`), **PICP** (interval coverage), and **MPIW** (mean interval width). |
+| **Anomaly Flagging** | Unsupervised `IsolationForest` on rolling demand deviations (`pct_dev_30`, `pct_dev_7`, `rolling_std_7`). |
+| **Inventory & Budget Solver** (`engine/inventory_optimizer.py`) | Safety Stock (`Z · σ · √L`), Reorder Point, EOQ, ABC-XYZ grouping, live SQLite stock updates (`PATCH /api/skus/{sku}`), and a discretized 0/1 Dynamic Programming knapsack allocator (`$500` steps) under a hard budget cap. |
+| **Query Assistant** (`engine/ai_copilot.py`) | Deterministic keyword routing over live SQLite telemetry; optionally calls Gemini 2.5 Flash if `GEMINI_API_KEY` is configured. |
+| **API Hardening & QA** | `.csv`-only upload validation, 5 MB cap (`413`), configurable CORS (`ALLOWED_ORIGINS`), `X-Request-ID` logging, non-root `Dockerfile`, `unittest` suite, and GitHub Actions CI. |
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    A["Public Rossmann CSV\n(1,017,209 Daily Rows)"] --> B["scripts/download_data.py\n& Live CSV Uploader"]
-    B --> C[("SQLite Warehouse\n5,652 Daily Series")]
-    C --> D["Feature Pipeline\n(Sin/Cos, Lags 1-30, Rolling)"]
-    D --> E["Conformal Quantile GBR\n(P05 / P50 / P95 + 3-Fold CV)"]
-    D --> F["Isolation Forest\nAnomaly Detector"]
-    E --> G["ABC-XYZ S&OP Engine &\nExact 0/1 Knapsack Allocator"]
-    F --> G
-    G --> H["FastAPI REST + Grounded\nS&OP Copilot"]
-    H --> I["Operational Control Tower UI\n& SAP BAPI_PO_CREATE1"]
+    A["Public Rossmann CSV\n(or User CSV Upload)"] --> B[("SQLite DB\n5,652 Daily Rows")]
+    B --> C["Lag & Rolling Features"]
+    C --> D["Quantile GBR (P05/P50/P95)\n+ 3-Fold CV + WAPE/Bias/PICP"]
+    C --> E["Isolation Forest\nAnomaly Flags"]
+    D --> F["ROP / EOQ / ABC-XYZ\n+ 0/1 DP Knapsack"]
+    E --> F
+    F --> G["FastAPI REST + Web UI\n+ CSV / JSON Export"]
 ```
 
 ---
 
-## Core Production Capabilities
+## Honest Limitations (What This Does NOT Do)
 
-| Module | What It Does |
-| :--- | :--- |
-| **1. Portfolio Control Tower** | Executive KPIs, live sparklines, historical vs. 4-month ML demand outlook (toggleable between **Units** and **Revenue USD**), **ABC-XYZ segmentation matrix**, and prioritized stockout exceptions. |
-| **2. Conformal Quantile ML & 3-Fold CV Lab** | Chronological 80/20 holdout + **3-fold expanding-window TimeSeriesSplit CV**, cyclical encodings, lags (`1, 2, 7, 14, 30`), **Conformalized Quantile GBR (`P05 / P50 / P95`)** with monotonic intervals, benchmarked against **Random Forest**, **Ridge Linear AR**, and **Seasonal Naive (Lag-7)**. |
-| **3. Isolation Forest Anomaly Overlay** | Unsupervised demand shock detection across historical series with red anomaly markers plotted directly on the demand chart plus root-cause drivers. |
-| **4. S&OP Stress-Test & Exact 0/1 Knapsack CFO Optimizer** | Live Safety Stock ($Z \cdot \sigma_d \cdot \sqrt{L}$), Reorder Points (ROP), EOQ, live SQLite stock/lead-time editing (`PATCH /api/skus/{sku}`), port delay stress-testing, and an **Exact 0/1 Dynamic Programming Knapsack** solver that globally maximizes protected revenue under a hard CFO budget cap. |
-| **5. Data Warehouse & Drag-and-Drop CSV Trainer** | Inspect real Rossmann records, download a 120-day sample CSV template (`/api/sample-csv`), or drag-and-drop any custom `.csv` to ingest into SQLite and train a live ML model. |
-| **6. SAP S/4HANA ERP Export** | Synchronized `BAPI_PO_CREATE1` Purchase Order JSON and downloadable CSV replenishment schedule. |
+- **Synthetic SKU mapping:** Default SKU names, costs, lead times, and ocean ports are illustrative wrappers around public Rossmann retail store sales — not live cold-chain import data.
+- **Future calendar heuristics:** For forward horizons beyond known history, `is_promo` and `is_holiday` are approximated with simple calendar/rate heuristics rather than real promotional calendars.
+- **No live SAP integration:** `/api/export-sap` outputs a *schema-compatible JSON payload* (`BAPI_PO_CREATE1` structure); there is no live SAP RFC or OData connection.
+- **Rule-based assistant:** The drawer answers queries with keyword rules unless `GEMINI_API_KEY` is provided.
+- **No user authentication:** Designed as a single-tenant local/portfolio demo backed by SQLite (and `joblib` model files). Avoid exposing untrusted `joblib` uploads in multi-tenant production.
+- **No hosted demo URL:** Run locally or via Docker below.
 
 ---
 
 ## Quick Start
 
+### Local (Python 3.11+)
 ```bash
-# 1. Install dependencies
 pip install -r requirements.txt
-
-# 2. Download real public Rossmann dataset & build SQLite warehouse
-python scripts/download_data.py
-
-# 3. Train Conformal Quantile GBR, CV Benchmarks & Isolation Forest models
-python engine/forecaster.py
-
-# 4. Run the application
-python app.py
-# Control Tower: http://127.0.0.1:8000 | Swagger Docs: http://127.0.0.1:8000/docs
-
-# 5. Run automated tests (12/12 passing)
-python -m unittest discover -s tests -v
+python scripts/download_data.py    # downloads/builds SQLite data from Rossmann CSV
+python engine/forecaster.py        # trains models & prints WAPE / Bias / CV / PICP / MPIW
+uvicorn app:app --host 127.0.0.1 --port 8000
+# UI: http://127.0.0.1:8000 | OpenAPI docs: http://127.0.0.1:8000/docs
 ```
 
-## Deploy to Render.com
+### Docker
+```bash
+docker build -t omnichain .
+docker run --rm -p 8000:8000 -e ALLOWED_ORIGINS=http://localhost:8000 omnichain
+```
 
-Includes `render.yaml` with automatic health checks (`/api/health`), `$PORT` binding, and automatic model version checks on startup.
+### Environment Variables
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `8000` | HTTP bind port |
+| `HOST` | `127.0.0.1` | Bind interface |
+| `ALLOWED_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | Comma-separated CORS origins |
+| `MAX_UPLOAD_MB` | `5` | Max `.csv` upload size (HTTP `413` above limit) |
+| `GEMINI_API_KEY` | *(optional)* | Enables optional LLM synthesis in `/api/copilot` |
+
+### Run Tests
+```bash
+python -m unittest discover -s tests -v
+```

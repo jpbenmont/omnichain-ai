@@ -1,8 +1,8 @@
 """
-OmniChain AI — Grounded S&OP Decision Copilot
-Grounds every response in live SQLite warehouse metrics, Conformal Quantile GBR forecasts,
-3-fold CV metrics, Isolation Forest demand anomalies, ABC-XYZ segmentation, and Exact DP Knapsack allocation.
-Supports optional live Gemini API via `.env` (GEMINI_API_KEY) with deterministic local fallback.
+OmniChain — Rule-Based Planning Query Assistant (Optional Gemini LLM)
+Answers questions over SQLite inventory metrics, WAPE/Bias/PICP forecast diagnostics,
+Isolation Forest anomalies, and discretized 0/1 DP Knapsack allocations.
+Uses deterministic keyword routing when GEMINI_API_KEY is not configured.
 """
 
 import json
@@ -69,7 +69,8 @@ class SOPCopilot:
                     "order_containers": s["recommended_containers"],
                     "order_usd": s["order_value_usd"],
                     "sales_at_risk_usd": s["sales_at_risk_usd"],
-                    "accuracy_pct": s["model_accuracy_pct"],
+                    "wape_pct": s["model_wape_pct"],
+                    "bias_pct": s["model_bias_pct"],
                 }
                 for s in ctx["inventory"]["skus"]
             ],
@@ -106,7 +107,7 @@ class SOPCopilot:
                     f"**SKU Deep-Dive — {item['sku']} ({item['abc_xyz']} · {item['status']}):**",
                     f"• **Coverage:** {item['on_hand_units']:,} on-hand (**{item['days_of_supply']}d DOS**) vs **{item['effective_lead_time_days']}d** transit from {item['origin_port']}.",
                     f"• **Thresholds:** Safety Stock **{item['safety_stock']:,}** · ROP **{item['reorder_point']:,}** · EOQ **{item['eoq_units']:,}** units.",
-                    f"• **ML Accuracy:** **{m.get('accuracy_pct')}%** holdout (**{m.get('cv_accuracy_pct')}%** 3-fold CV), P05–P95 coverage **{m.get('quantile_coverage_pct')}%**.",
+                    f"• **Forecast Error:** **{m.get('wape_pct')}%** WAPE (**{m.get('bias_pct'):+.2f}%** bias, **{m.get('cv_wape_pct')}%** 3-fold CV WAPE), P05–P95 PICP **{m.get('quantile_coverage_pct')}%** (MPIW: {m.get('mpiw')}).",
                     f"• **Action:** Order **{item['recommended_containers']} container(s)** (${item['order_value_usd']:,.0f}) · Sales at risk: **${item['sales_at_risk_usd']:,.0f}**.",
                 ]
                 return {
@@ -164,17 +165,17 @@ class SOPCopilot:
                 "recommended_view": "inventory",
             }
 
-        best_sku = max(skus, key=lambda x: x["model_accuracy_pct"])
+        best_sku = min(skus, key=lambda x: x["model_wape_pct"])
         worst_risk = max(skus, key=lambda x: x["sales_at_risk_usd"])
         lines = [
-            f"**Executive S&OP Briefing ({s['total_skus']} SKUs · Rossmann Warehouse):**",
-            f"• **ML Accuracy:** Portfolio averages **{s['avg_forecast_accuracy_pct']}%** holdout accuracy (top: **{best_sku['sku']}** at {best_sku['model_accuracy_pct']}%).",
+            f"**Planning Summary ({s['total_skus']} Illustrative SKUs · Rossmann Dataset):**",
+            f"• **Forecast Error:** Portfolio averages **{s['avg_forecast_wape_pct']}%** WAPE, **{s['avg_forecast_bias_pct']:+.2f}%** bias (lowest error: **{best_sku['sku']}** at {best_sku['model_wape_pct']}% WAPE).",
             f"• **Replenishment:** **{s['total_containers_to_order']} containers** recommended (**${s['total_order_value_usd']:,.0f}** PO value) against **${s['total_sales_at_risk_usd']:,.0f}** sales at risk.",
             f"• **Top Risk Corridor:** **{worst_risk['sku']}** ({worst_risk['abc_xyz']}) from {worst_risk['origin_port']} ({worst_risk['days_of_supply']}d cover vs {worst_risk['effective_lead_time_days']}d transit).",
-            "• **Next Step:** Stress-test port delays in **S&OP Planner** or export the synchronized SAP `BAPI_PO_CREATE1` payload.",
+            "• **Next Step:** Stress-test delays in **S&OP Planner** or export the ERP-format `BAPI_PO_CREATE1` JSON payload.",
         ]
         return {
-            "mode": "Local S&OP Analytical Engine",
+            "mode": "Local Rule-Based Planning Engine",
             "answer": "\n".join(lines),
             "recommended_view": "overview",
         }

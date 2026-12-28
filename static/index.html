@@ -17,7 +17,7 @@
         <div class="brand-mark">OC</div>
         <div class="brand-meta">
           <div class="brand-name">OmniChain</div>
-          <div class="brand-ver">S&amp;OP Engine v4.0</div>
+          <div class="brand-ver">Rossmann Demo · v1.0</div>
         </div>
       </div>
 
@@ -42,7 +42,7 @@
         </button>
         <button class="nav-item" data-view="sap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h6"/></svg>
-          <span>SAP S/4HANA PO</span>
+          <span>ERP PO Export</span>
         </button>
       </nav>
 
@@ -223,19 +223,19 @@
 
           <div class="kpi-grid">
             <div class="kpi-card compact">
-              <div class="kpi-label">Holdout Accuracy</div>
+              <div class="kpi-label">Holdout WAPE (Lower = Better)</div>
               <div class="kpi-value mono" id="fcAcc">--%</div>
               <div class="kpi-sub mono" id="fcMape">MAPE --% · MAE --</div>
             </div>
             <div class="kpi-card compact">
-              <div class="kpi-label">3-Fold Walk-Forward CV</div>
+              <div class="kpi-label">3-Fold Walk-Forward CV WAPE</div>
               <div class="kpi-value mono" id="fcCvAcc">--%</div>
               <div class="kpi-sub mono" id="fcCvMape">Expanding-window MAPE --%</div>
             </div>
             <div class="kpi-card compact">
               <div class="kpi-label">Skill vs Seasonal Naive</div>
               <div class="kpi-value mono text-ok" id="fcSkill">+--%</div>
-              <div class="kpi-sub">MAPE reduction vs Lag-7</div>
+              <div class="kpi-sub">WAPE reduction vs Lag-7</div>
             </div>
             <div class="kpi-card compact">
               <div class="kpi-label">Conformal P05–P95 Coverage</div>
@@ -277,7 +277,7 @@
               <div class="table-wrap" style="margin-bottom:16px;">
                 <table>
                   <thead>
-                    <tr><th>Model</th><th class="num">Accuracy</th><th class="num">MAPE</th><th class="num">RMSE</th><th class="num">R²</th></tr>
+                    <tr><th>Model</th><th class="num">WAPE</th><th class="num">Bias</th><th class="num">RMSE</th><th class="num">R²</th></tr>
                   </thead>
                   <tbody id="benchmarkTableBody"></tbody>
                 </table>
@@ -471,12 +471,12 @@
           </div>
         </section>
 
-        <!-- ===================== VIEW 5: SAP S/4HANA EXPORT ===================== -->
+        <!-- ===================== VIEW 5: ERP JSON EXPORT ===================== -->
         <section class="view" id="view-sap">
           <div class="page-head">
             <div>
-              <h1 class="page-title">SAP S/4HANA Purchase Order Export</h1>
-              <p class="page-desc">Synchronized <code>BAPI_PO_CREATE1</code> JSON payload reflecting active S&amp;OP scenario &amp; live warehouse stock</p>
+              <h1 class="page-title">ERP Purchase Order JSON Export</h1>
+              <p class="page-desc">Schema-compatible <code>BAPI_PO_CREATE1</code> JSON payload for demo/export (no live SAP RFC/OData connection)</p>
             </div>
             <div class="head-actions">
               <button class="btn btn-outline btn-sm" id="btnCopySap">Copy JSON</button>
